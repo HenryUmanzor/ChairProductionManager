@@ -41,19 +41,22 @@ class Component:
 
 
 @dataclass
-class BallPen:
+class Chair:
     """Finished or in-progress pen: a composition of components."""
     serial: int
-    barrel: Optional[Component] = None
-    tip: Optional[Component] = None
-    cartridge: Optional[Component] = None
-    cap: Optional[Component] = None
+    Frame: Optional[Component] = None
+    Hexagonal_Screw: Optional[Component] = None
+    Washer: Optional[Component] = None
+    Flat_Head_Screw: Optional[Component] = None
+    Rubber_feet: Optional[Component] = None
+    Wooden_Back_Rest: Optional[Component] = None
+    Wooden_Seat: Optional[Component] = None
     quality: Quality = Quality.OK
     packaged: bool = False
 
     def is_complete(self) -> bool:
         """Has every component been installed?"""
-        return all([self.barrel, self.tip, self.cartridge, self.cap])
+        return all([self.Frame, self.Hexagonal_Screw, self.Washer, self.Flat_Head_Screw,self.Rubber_feet,self.Wooden_Back_Rest,self.Wooden_Seat])
 
 
 # ---------------------------------------------------------------------------
@@ -130,32 +133,35 @@ class AssemblyStation(Station):
         super().__init__(name="Assembly", defect_rate=defect_rate)
         self._counter = 0
 
-    def process(self, parts: dict) -> BallPen:
+    def process(self, parts: dict) -> Chair:
         self._counter += 1
         self.processed += 1
-        pen = BallPen(
+        chair = Chair(
             serial=self._counter,
-            barrel=parts["barrel"],
-            tip=parts["tip"],
-            cartridge=parts["cartridge"],
-            cap=parts["cap"],
+            Frame =parts["Frame"],
+            Hexagonal_Screw=parts["Hexagonal_Screw"],
+            Washer=parts["Washer"],
+            Flat_Head_Screw=parts["Flat_Head_Screw"],
+            Rubber_feet=parts["Rubber_feet"],
+            Wooden_Back_Rest=parts["Wooden_Back_Rest"],
+            Wooden_Seat=parts["Wooden_Seat"],
             quality=self._maybe_defect(),  # assembly itself can fail
         )
-        self.log(f"assembled Pen#{pen.serial} -> {pen.quality.name}")
-        return pen
+        self.log(f"assembled Chair#{chair.serial} -> {chair.quality.name}")
+        return chair
 
 
 class FinalInspection(Station):
     """Final QC: a pen must be complete *and* non-defective."""
 
-    def process(self, pen: BallPen) -> Optional[BallPen]:
+    def process(self, chair: Chair) -> Optional[Chair]:
         self.processed += 1
-        if not pen.is_complete() or pen.quality is Quality.DEFECTIVE:
+        if not chair.is_complete() or chair.quality is Quality.DEFECTIVE:
             self.rejected += 1
-            self.log(f"REJECT Pen#{pen.serial}")
+            self.log(f"REJECT Chair#{chair.serial}")
             return None
-        self.log(f"pass   Pen#{pen.serial}")
-        return pen
+        self.log(f"pass   Chair#{chair.serial}")
+        return chair
 
 
 class Packaging(Station):
@@ -164,11 +170,11 @@ class Packaging(Station):
     def __init__(self):
         super().__init__(name="Packaging")
 
-    def process(self, pen: BallPen) -> BallPen:
+    def process(self, chair: Chair) -> Chair:
         self.processed += 1
-        pen.packaged = True
-        self.log(f"packaged Pen#{pen.serial}")
-        return pen
+        chair.packaged = True
+        self.log(f"packaged Chair#{chair.serial}")
+        return chair
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +184,7 @@ class Packaging(Station):
 class ProductionLine:
     """Runs the whole line for a target number of pens."""
 
-    COMPONENT_NAMES = ("barrel", "tip", "cartridge", "cap")
+    COMPONENT_NAMES = ("Frame", "Hexagonal_Screw", "Washer", "Flat_Head_Screw", "Rubber_feet", "Wooden_Back_Rest", "Wooden_Seat")
 
     def __init__(self):
         # One maker + one QC per component
@@ -191,7 +197,7 @@ class ProductionLine:
         self.assembly = AssemblyStation()
         self.final_qc = FinalInspection(name="Final QC")
         self.packaging = Packaging()
-        self.shipped: List[BallPen] = []
+        self.shipped: List[Chair] = []
 
     # -- internal helpers ----------------------------------------------------
 
@@ -204,24 +210,24 @@ class ProductionLine:
                 if inspected is not None:
                     self.bins[name].append(inspected)
 
-    def _assemble_one(self) -> Optional[BallPen]:
+    def _assemble_one(self) -> Optional[Chair]:
         parts = {n: self.bins[n].popleft() for n in self.COMPONENT_NAMES}
-        pen = self.assembly.process(parts)
-        pen = self.final_qc.process(pen)
-        if pen is None:
+        chair = self.assembly.process(parts)
+        chair = self.final_qc.process(chair)
+        if chair is None:
             return None
-        return self.packaging.process(pen)
+        return self.packaging.process(chair)
 
     # -- public API ----------------------------------------------------------
 
     def run(self, target: int) -> None:
-        """Produce `target` shippable pens."""
-        print(f"\n=== Starting production: target = {target} pens ===\n")
+        """Produce `target` shippable chairs."""
+        print(f"\n=== Starting production: target = {target} chairs ===\n")
         while len(self.shipped) < target:
             self._refill_bins()
-            pen = self._assemble_one()
-            if pen is not None:
-                self.shipped.append(pen)
+            chair = self._assemble_one()
+            if chair is not None:
+                self.shipped.append(chair)
         self._report()
 
     def _report(self) -> None:
@@ -237,7 +243,7 @@ class ProductionLine:
             print(
                 f"{s.name:<18} processed={s.processed:<4} rejected={s.rejected}"
             )
-        print(f"\nShipped pens: {len(self.shipped)}")
+        print(f"\nShipped chairs: {len(self.shipped)}")
 
 
 # ---------------------------------------------------------------------------

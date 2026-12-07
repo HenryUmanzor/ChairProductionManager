@@ -43,21 +43,24 @@ FG_DIM = "#7a8fa8"
 HEADER = "#0d1b2a"
 
 COMP_COLORS = {          # same as anim.py
-    "barrel":    "#3498db",
-    "tip":       "#9b59b6",
-    "cartridge": "#2ecc71",
-    "cap":       "#e74c3c",
-    "pen":       "#f39c12",
+    "Frame": "#74cefe",
+    "Hexagonal_Screw": "#01b86e",
+    "Washer": "#005a26",
+    "Flat_Head_Screw": "#e74c3c",
+    "Rubber_feet": "#f4a261",
+    "Wooden_Back_Rest": "#3b27ae",
+    "Wooden_Seat": "#faf21a",
+    "Chair":       "#1225f3",
 }
 
 # ---------------------------------------------------------------------------
 # Pipeline canvas layout  (mirrors anim.py station positions)
 # ---------------------------------------------------------------------------
-_CW,  _CH    = 650, 168   # canvas width / height in pixels
+_CW,  _CH    = 650, 264   # canvas width / height in pixels
 _BHW, _BHH   = 30,  13   # box half-width / half-height  → 60 × 26 px per box
 
-_LANE_Y = {"barrel": 26, "tip": 68, "cartridge": 110, "cap": 152}
-_CTR_Y  = 89              # (26 + 152) / 2  — vertical centre for downstream row
+_LANE_Y = {"Frame":  26, "Hexagonal_Screw":  62, "Washer":  98, "Flat_Head_Screw": 134, "Rubber_feet": 170, "Wooden_Back_Rest": 206, "Wooden_Seat": 242}
+_CTR_Y  = 132             # (26 + 152) / 2  — vertical centre for downstream row
 
 _X_MAKE  =  50
 _X_QC    = 145
@@ -126,26 +129,26 @@ class InstrumentedLine(ProductionLine):
         if self._stop.is_set():
             return None
 
-        self._stage("assembly", "pen")
+        self._stage("assembly", "chair")
         parts  = {n: self.bins[n].popleft() for n in self.COMPONENT_NAMES}
-        pen    = self.assembly.process(parts)
+        chair    = self.assembly.process(parts)
 
-        self._stage("final_qc", "pen")
-        pen_ok = self.final_qc.process(pen)
-        if pen_ok is None:
+        self._stage("final_qc", "chair")
+        chair_ok = self.final_qc.process(chair)
+        if chair_ok is None:
             self._q.put({
                 "type":    EVT_REJECTED,
-                "item":    f"Pen #{pen.serial}",
+                "item":    f"Chair #{chair.serial}",
                 "station": "Final QC",
                 "reason":  "Assembly defect",
             })
             return None
 
-        self._stage("packaging", "pen")
-        result = self.packaging.process(pen_ok)
+        self._stage("packaging", "chair")
+        result = self.packaging.process(chair_ok)
         self._q.put({"type": EVT_ASSEMBLED, "serial": result.serial})
 
-        self._stage("shipped", "pen")
+        self._stage("shipped", "chair")
         return result
 
     def run_until_stopped(self) -> None:
@@ -154,12 +157,12 @@ class InstrumentedLine(ProductionLine):
             self._refill_bins()
             if self._stop.is_set():
                 break
-            pen = self._assemble_one()
-            if pen is not None:
-                self.shipped.append(pen)
+            chair = self._assemble_one()
+            if chair is not None:
+                self.shipped.append(chair)
         self._q.put({
             "type": EVT_STATUS,
-            "msg":  f"■ Stopped  —  {len(self.shipped)} pens shipped",
+            "msg":  f"■ Stopped  —  {len(self.shipped)} chairs shipped",
         })
         self._q.put({"type": EVT_STOPPED})
 
@@ -172,7 +175,7 @@ class HMI(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title("Ball Pen Production Line — HMI")
+        self.title("Chair Production Line — HMI")
         self.configure(bg=BG)
         self.resizable(False, False)
 
@@ -196,7 +199,7 @@ class HMI(tk.Tk):
         hdr = tk.Frame(self, bg=HEADER, pady=10)
         hdr.pack(fill="x")
         tk.Label(
-            hdr, text="BALL PEN PRODUCTION LINE — HMI",
+            hdr, text="CHAIR PRODUCTION LINE — HMI",
             bg=HEADER, fg=ACCENT,
             font=("Courier New", 15, "bold"),
         ).pack()
@@ -208,7 +211,7 @@ class HMI(tk.Tk):
         self._assembled_var = tk.StringVar(value="0")
         self._rejected_var  = tk.StringVar(value="0")
 
-        self._counter_tile("Assembled Pens", self._assembled_var, GREEN, mid, col=0)
+        self._counter_tile("Assembled Chairs", self._assembled_var, GREEN, mid, col=0)
         self._counter_tile("Total Rejects",  self._rejected_var,  RED,   mid, col=1)
 
         btn_col = tk.Frame(mid, bg=BG)
@@ -324,7 +327,7 @@ class HMI(tk.Tk):
         c.pack(padx=10, pady=(0, 8))
         self._pipe_canvas = c
 
-        abbr = {"barrel": "BAR", "tip": "TIP", "cartridge": "CART", "cap": "CAP"}
+        abbr = {"Frame": "FRAME", "Hexagonal_Screw": "HEXSCR", "Washer": "WASH", "Flat_Head_Screw": "FLATSCR", "Rubber_feet": "RUBFEET", "Wooden_Back_Rest": "BACKREST", "Wooden_Seat": "SEAT"}
 
         def box(cx: int, cy: int, label: str, key: str) -> None:
             x0, y0 = cx - _BHW, cy - _BHH

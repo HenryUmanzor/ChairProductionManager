@@ -27,13 +27,16 @@ random.seed(42)
 # ---------------------------------------------------------------------------
 # Layout constants - one source of truth for where every station lives.
 # ---------------------------------------------------------------------------
-COMPONENT_TYPES = ["barrel", "tip", "cartridge", "cap"]
+COMPONENT_TYPES = ["Frame", "Hexagonal_Screw", "Wascher", "Flat_Head_Screw", "Rubber_feet", "Wooden_Back_Rest", "Wooden_Seat"]
 COLORS = {
-    "barrel":    "#3498db",
-    "tip":       "#9b59b6",
-    "cartridge": "#2ecc71",
-    "cap":       "#e74c3c",
-    "pen":       "#f39c12",
+    "Frame":     "#74cefe",
+    "Hexagonal_Screw": "#01b86e",
+    "Wascher":   "#005a26",
+    "Flat_Head_Screw": "#e74c3c",
+    "Rubber_feet": "#f4a261",
+    "Wooden_Back_Rest": "#3b27ae",
+    "Wooden_Seat": "#faf21a",
+    "Chair":       "#1225f3",
 }
 
 X_MAKER, X_QC, X_BIN          = 1.5, 3.5, 5.5
@@ -216,10 +219,10 @@ def maybe_dispatch_assembly(frame):
 def maybe_emit_pen():
     """When 4 components have docked at Assembly, spit out a pen."""
     global arrivals_at_assembly
-    if arrivals_at_assembly >= 4:
-        arrivals_at_assembly -= 4
+    if arrivals_at_assembly >= 6:
+        arrivals_at_assembly -= 6
         items.append({
-            "type": "pen", "kind": "pen",
+            "type": "Chair", "kind": "Chair",
             "x": X_ASSEMBLY + 0.5, "y": PEN_Y,
             "defective": random.random() < 0.02,
             "stage": "to_final_qc",
@@ -229,7 +232,7 @@ def maybe_emit_pen():
 def render_dynamic():
     """Draw circles for everything currently in motion + bin stacks."""
     for it in items:
-        radius = 0.22 if it["kind"] == "pen" else 0.17
+        radius = 0.22 if it["kind"] == "Chair" else 0.17
         c = Circle((it["x"], it["y"]), radius,
                    facecolor=COLORS[it["type"]],
                    edgecolor="#222", linewidth=1, zorder=5)
@@ -267,9 +270,10 @@ def update(frame):
 
     m = counters["made"]
     counter_text.set_text(
-        f"Made:  barrels {m['barrel']}   tips {m['tip']}   "
-        f"cartridges {m['cartridge']}   caps {m['cap']}        "
-        f"Rejected: {counters['rejected']}        Shipped: {counters['shipped']}"
+        f"Made:  Frames {m['Frame']}   Hexagonal Screws {m['Hexagonal_Screw']}   "
+        f"Washers {m['Washer']}   Flat Head Screws {m['Flat_Head_Screw']}   "
+        f"Rubber Feet {m['Rubber_feet']}   Wooden Back Rests {m['Wooden_Back_Rest']}   "
+        f"Wooden Seats {m['Wooden_Seat']}   Chairs {m['Chair']}"
     )
     return [counter_text] + list(bin_labels.values()) + frame_artists + shipped_dots
 
