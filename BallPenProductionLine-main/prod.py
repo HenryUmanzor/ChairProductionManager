@@ -1,10 +1,10 @@
 """
-ballpen_production_line.py
-==========================
-A teaching example: simulate a ball-pen production line in Python.
+prod.py
+=======
+A teaching example: simulate a chair production line in Python.
 
 Concepts demonstrated:
-- Dataclasses for plain data (components, pens)
+- Dataclasses for plain data (chair components and finished chairs)
 - Enums for fixed sets of states
 - Abstract base classes (ABCs) for a common station interface
 - Composition: a ProductionLine is built from Stations
@@ -23,7 +23,7 @@ from typing import Deque, List, Optional
 
 
 # ---------------------------------------------------------------------------
-# 1. Domain model: what *is* a ball pen?
+# 1. Domain model: what *is* a chair?
 # ---------------------------------------------------------------------------
 
 class Quality(Enum):
@@ -34,7 +34,7 @@ class Quality(Enum):
 
 @dataclass
 class Component:
-    """A generic part that goes into a pen (barrel, tip, cartridge, cap)."""
+    """A part installed in a chair, such as a frame, screw, or seat."""
     name: str
     serial: int
     quality: Quality = Quality.OK
@@ -42,7 +42,7 @@ class Component:
 
 @dataclass
 class Chair:
-    """Finished or in-progress pen: a composition of components."""
+    """Finished or in-progress chair assembled from production components."""
     serial: int
     Frame: Optional[Component] = None
     Hexagonal_Screw: Optional[Component] = None
@@ -94,7 +94,7 @@ class Station(ABC):
 
 
 class ComponentMaker(Station):
-    """Manufactures one type of component (barrels, tips, ...)."""
+    """Manufactures one type of chair component."""
 
     def __init__(self, component_name: str, defect_rate: float = 0.05):
         super().__init__(name=f"Make {component_name}", defect_rate=defect_rate)
@@ -127,7 +127,7 @@ class QualityControl(Station):
 
 
 class AssemblyStation(Station):
-    """Combines four good components into a single pen."""
+    """Combines inspected components into a chair."""
 
     def __init__(self, defect_rate: float = 0.02):
         super().__init__(name="Assembly", defect_rate=defect_rate)
@@ -152,7 +152,7 @@ class AssemblyStation(Station):
 
 
 class FinalInspection(Station):
-    """Final QC: a pen must be complete *and* non-defective."""
+    """Final QC: a chair must be complete and non-defective."""
 
     def process(self, chair: Chair) -> Optional[Chair]:
         self.processed += 1
@@ -165,7 +165,7 @@ class FinalInspection(Station):
 
 
 class Packaging(Station):
-    """Wraps the pen — the last step before shipping."""
+    """Packages the chair as the last step before shipping."""
 
     def __init__(self):
         super().__init__(name="Packaging")
@@ -182,7 +182,7 @@ class Packaging(Station):
 # ---------------------------------------------------------------------------
 
 class ProductionLine:
-    """Runs the whole line for a target number of pens."""
+    """Runs the whole line for a target number of chairs."""
 
     COMPONENT_NAMES = ("Frame", "Hexagonal_Screw", "Washer", "Flat_Head_Screw", "Rubber_feet", "Wooden_Back_Rest", "Wooden_Seat")
 

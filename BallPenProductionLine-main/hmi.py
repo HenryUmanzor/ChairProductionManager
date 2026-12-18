@@ -1,16 +1,16 @@
 """
 hmi.py
 ======
-Tkinter HMI for the ball-pen production line.
+Tkinter HMI for the chair production line.
 
 Features:
   - Start / Stop controls
   - Production speed at 1/10 of original (STEP_DELAY per stage)
   - Pipeline stage indicator — same workflow as anim.py, station boxes
     light up in the component's colour as work passes through them
-  - Live counters: assembled pens and total rejects
+  - Live counters: assembled chairs and total rejects
   - Rejection log: item, station, and reason for every reject
-  - Ink temperature control: PID-controlled electrical heater
+  - Powder-coat oven temperature control: PID-controlled gas burner
     with live gauges and a fault alarm that halts production
 
 Run:
@@ -28,7 +28,6 @@ import time
 import tkinter as tk
 from datetime import datetime, timezone
 from tkinter import ttk
-from turtle import pen
 
 sys.path.insert(0, os.path.dirname(__file__))
 from prod import ProductionLine
@@ -36,15 +35,17 @@ from prod import ProductionLine
 # ---------------------------------------------------------------------------
 # Colour palette
 # ---------------------------------------------------------------------------
-BG     = "#1a2332"
-PANEL  = "#243044"
-ACCENT = "#00b4d8"
-GREEN  = "#2dc653"
-RED    = "#e63946"
-AMBER  = "#f4a261"
-FG     = "#e0e8f0"
-FG_DIM = "#7a8fa8"
-HEADER = "#0d1b2a"
+BG     = "#0b1220"
+PANEL  = "#111c2f"
+CARD   = "#142238"
+ACCENT = "#38bdf8"
+GREEN  = "#34d399"
+RED    = "#fb7185"
+AMBER  = "#fbbf24"
+FG     = "#e5eefb"
+FG_DIM = "#94a3b8"
+HEADER = "#0f172a"
+BORDER = "#26364f"
 
 COMP_COLORS = {
     "Frame": "#74cefe",
@@ -60,19 +61,27 @@ COMP_COLORS = {
 # ---------------------------------------------------------------------------
 # Pipeline canvas layout  (mirrors anim.py station positions)
 # ---------------------------------------------------------------------------
-_CW,  _CH    = 650, 168
-_BHW, _BHH   = 30,  13
+_CW, _CH = 800, 300
+_BHW, _BHH = 28, 12
 
-_LANE_Y = {"Frame":  26, "Hexagonal_Screw":  62, "Washer":  98, "Flat_Head_Screw": 134, "Rubber_feet": 170, "Wooden_Back_Rest": 206, "Wooden_Seat": 242}
-_CTR_Y  = 132
+_LANE_Y = {
+    "Frame": 28,
+    "Hexagonal_Screw": 67,
+    "Washer": 106,
+    "Flat_Head_Screw": 145,
+    "Rubber_feet": 184,
+    "Wooden_Back_Rest": 223,
+    "Wooden_Seat": 262,
+}
+_CTR_Y = 145
 
-_X_MAKE  =  50
-_X_QC    = 145
-_X_BIN   = 240
-_X_ASSM  = 345
-_X_FQC   = 435
-_X_PACK  = 520
-_X_SHIP  = 610
+_X_MAKE = 48
+_X_QC = 155
+_X_BIN = 260
+_X_ASSM = 390
+_X_FQC = 510
+_X_PACK = 625
+_X_SHIP = 745
 
 # ---------------------------------------------------------------------------
 # Timing  — each stage takes STEP_DELAY seconds, giving ~1/10 original speed
@@ -80,17 +89,29 @@ _X_SHIP  = 610
 STEP_DELAY = 0.40
 
 # ---------------------------------------------------------------------------
-# Thermal / ink-injection parameters
+# Powder-coat cure oven parameters
 # ---------------------------------------------------------------------------
-TEMP_SETPOINT   = 65.0   # °C  — target ink temperature
-TEMP_MIN_FAULT  = 55.0   # °C  — below this a fault is declared
-COOLING_RATE    = 0.30   # °C/s — passive heat loss
-HEATER_GAIN     = 0.50   # °C/s — gain at 100 % heater output
-# Simulated heater hardware failure: begins at tick 60, lasts 120 ticks.
-# At 0.30 °C/s cooling, temperature falls from 65 °C to 55 °C in ~33 s,
-# so the fault alarm fires roughly 93 seconds after pressing START.
-HEATER_FAIL_AT  = 60
-HEATER_FAIL_DUR = 120
+TEMP_SETPOINT   = 190.0  # °C
+TEMP_MIN_FAULT  = 185.0  # °C
+AMBIENT_TEMP    = 20.0   # °C
+
+
+PROCESS_GAIN    = 2.5    # °C per % heater output
+PROCESS_TAU     = 300.0  # s
+DEAD_TIME       = 20.0   # s
+SAMPLE_TIME     = 0.5    # s
+
+# PID parameters (SIMC tuning)
+PID_KC = 3.0
+PID_TI = 160.0
+PID_TD = 8.0
+PID_TF = 0.8
+SETPOINT_WEIGHT = 0.6
+ANTI_WINDUP_TIME = 36.0
+OUTPUT_MIN, OUTPUT_MAX = 5.0, 100.0
+
+# Simulated heater hardware failure
+HEATER_FAIL_AT  = 600  # ticks = 300 s at 0.5 s sample time
 
 # ---------------------------------------------------------------------------
 # Internal event protocol  (worker threads → UI thread via queue)
@@ -130,7 +151,7 @@ class InfluxDBWriter(threading.Thread):
 
     def __init__(self) -> None:
         super().__init__(daemon=True, name="InfluxDBWriter")
-        self._q: queue.Queue = queue.Queue(maxsize=120)   # ~2 min buffer
+        self._q: queue.Queue = queue.Queue(maxsize=120)   # ~1 min buffer at 0.5 s/sample
 
     # called from UI thread — must never block
     def push(self, data: dict) -> None:
@@ -164,6 +185,7 @@ class InfluxDBWriter(threading.Thread):
                         .field("temp_setpoint", float(TEMP_SETPOINT))
                         .field("heater_output", float(data["heater_output"]))
                         .field("heater_on",     int(data["manual_on"]))
+                        .field("pid_state",     data["pid_state"])
                         .field("fault",         int(data["fault"]))
                         .field("parts_total",   int(data["parts_total"]))
                         .field("rejects",       int(data["rejects"]))
@@ -266,24 +288,44 @@ class InstrumentedLine(ProductionLine):
 # ---------------------------------------------------------------------------
 
 class PIDController:
-    """Discrete PID with anti-windup integral clamping."""
+    """Two-degree-of-freedom PID with filtered derivative and anti-windup."""
 
     def __init__(self, kp: float, ki: float, kd: float, setpoint: float,
                  out_min: float = 0.0, out_max: float = 100.0,
-                 initial_integral: float = 0.0):
+                 initial_integral: float = 0.0, setpoint_weight: float = 1.0,
+                 derivative_filter_time: float = 0.0,
+                 anti_windup_time: float = 0.0):
         self.kp, self.ki, self.kd = kp, ki, kd
         self.setpoint = setpoint
         self.out_min, self.out_max = out_min, out_max
         self._integral   = initial_integral
         self._prev_error = 0.0
+        self._b = setpoint_weight
+        self._tf = derivative_filter_time
+        self._tt = anti_windup_time
+        self._filtered_derivative = 0.0
 
     def compute(self, measured: float, dt: float) -> float:
         error = self.setpoint - measured
-        self._integral = max(-100.0, min(100.0, self._integral + error * dt))
-        derivative = (error - self._prev_error) / dt if dt > 0 else 0.0
+        derivative_raw = (self._prev_error - error) / dt if dt > 0 else 0.0
+        alpha = dt / (self._tf + dt) if self._tf > 0.0 and dt > 0 else 1.0
+        self._filtered_derivative += alpha * (derivative_raw - self._filtered_derivative)
+        derivative = self._filtered_derivative
+
+        proportional = self.kp * (self._b * self.setpoint - measured)
+        integral = self.ki * self._integral
+        output = proportional + integral - self.kd * derivative
+        bounded = max(self.out_min, min(self.out_max, output))
+
+        if self._tt > 0.0:
+            self._integral += (
+                error * dt / (self.kp / self.ki if self.ki > 0 else 1.0)
+                + (bounded - output) * dt / self._tt
+            )
+        else:
+            self._integral += error * dt
         self._prev_error = error
-        output = self.kp * error + self.ki * self._integral + self.kd * derivative
-        return max(self.out_min, min(self.out_max, output))
+        return bounded
 
 
 # ---------------------------------------------------------------------------
@@ -291,17 +333,12 @@ class PIDController:
 # ---------------------------------------------------------------------------
 
 class ThermalController(threading.Thread):
-    """Simulates ink temperature with a PID-controlled electrical heater.
+    """Simulates powder-coat oven temperature with a PID-controlled heater.
 
-    Posts EVT_TEMP each second and a single EVT_FAULT when temperature
-    drops below TEMP_MIN_FAULT.  Uses HEATER_FAIL_AT / HEATER_FAIL_DUR to
-    simulate a hardware trip that the PID cannot compensate.
+    Posts EVT_TEMP every SAMPLE_TIME seconds and a single EVT_FAULT when
+    temperature drops below TEMP_MIN_FAULT. At HEATER_FAIL_AT, simulates a
+    hardware trip that the PID cannot compensate.
     """
-
-    # Pre-load integral so the PID outputs the steady-state value from tick 1:
-    # steady-state output = COOLING_RATE / HEATER_GAIN * 100 = 60 %
-    # integral_0 = 60 % / Ki(2.0) = 30 s·°C
-    _SS_INTEGRAL = COOLING_RATE / HEATER_GAIN * 100.0 / 2.0   # 30.0
 
     def __init__(self, event_queue: queue.Queue, thermal_stop: threading.Event,
                  heater_enabled: threading.Event):
@@ -309,13 +346,26 @@ class ThermalController(threading.Thread):
         self._q               = event_queue
         self._stop            = thermal_stop
         self._heater_enabled  = heater_enabled
-        self._pid  = PIDController(
-            kp=10.0, ki=2.0, kd=0.5,
+        steady_output = (TEMP_SETPOINT - AMBIENT_TEMP) / PROCESS_GAIN
+        proportional_at_setpoint = PID_KC * (
+            SETPOINT_WEIGHT * TEMP_SETPOINT - TEMP_SETPOINT
+        )
+        ss_integral = (steady_output - proportional_at_setpoint) / (PID_KC / PID_TI)
+        self._pid = PIDController(
+            kp=PID_KC,
+            ki=PID_KC / PID_TI,
+            kd=PID_KC * PID_TD,
             setpoint=TEMP_SETPOINT,
-            initial_integral=self._SS_INTEGRAL,
+            out_min=OUTPUT_MIN,
+            out_max=OUTPUT_MAX,
+            initial_integral=ss_integral,
+            setpoint_weight=SETPOINT_WEIGHT,
+            derivative_filter_time=PID_TF,
+            anti_windup_time=ANTI_WINDUP_TIME,
         )
         self.temperature   = TEMP_SETPOINT
-        self.heater_output = COOLING_RATE / HEATER_GAIN * 100.0  # 60 %
+        self.heater_output = steady_output
+        self._heater_history = [steady_output] * (int(DEAD_TIME / SAMPLE_TIME) + 1)
         self._fault      = False
         self._tick       = 0
         self._hw_tripped = False   # tracks whether the auto-trip has fired
@@ -323,7 +373,7 @@ class ThermalController(threading.Thread):
     def run(self) -> None:
         while not self._stop.is_set():
             self._tick += 1
-            dt = 1.0
+            dt = SAMPLE_TIME
 
             # At HEATER_FAIL_AT, simulate a hardware trip by clearing the
             # heater-enabled flag — the operator must press ON to recover.
@@ -333,13 +383,17 @@ class ThermalController(threading.Thread):
                 self._q.put({"type": EVT_HEATER_TRIPPED})
 
             manual_on      = self._heater_enabled.is_set()
-            effective_gain = HEATER_GAIN if manual_on else 0.0
-
             self.heater_output = self._pid.compute(self.temperature, dt)
-            dT = (-COOLING_RATE
-                  + effective_gain * (self.heater_output / 100.0)
-                  + random.uniform(-0.05, 0.05))
-            self.temperature = max(-10.0, self.temperature + dT)
+            effective_output = self.heater_output if manual_on else 0.0
+            self._heater_history.append(effective_output)
+            delayed_output = self._heater_history.pop(0)
+
+            equilibrium = AMBIENT_TEMP + PROCESS_GAIN * delayed_output
+            dT = (equilibrium - self.temperature) * dt / PROCESS_TAU
+            dT += random.uniform(-0.05, 0.05) * dt
+            if dT > 0:
+                dT = min(dT, 15.0 / 60.0 * dt)
+            self.temperature = max(AMBIENT_TEMP, self.temperature + dT)
 
             if not self._fault:
                 if self.temperature < TEMP_MIN_FAULT:
@@ -376,7 +430,6 @@ class HMI(tk.Tk):
         super().__init__()
         self.title("Chair Production Line — HMI")
         self.configure(bg=BG)
-        self.resizable(False, False)
 
         self._q              : queue.Queue             = queue.Queue()
         self._stop_event                               = threading.Event()
@@ -403,210 +456,276 @@ class HMI(tk.Tk):
     # ------------------------------------------------------------------
 
     def _build_ui(self) -> None:
-        # ── Title bar ──────────────────────────────────────────────────
-        hdr = tk.Frame(self, bg=HEADER, pady=10)
-        hdr.pack(fill="x")
+        screen_width = self.winfo_screenwidth()
+        screen_height = self.winfo_screenheight()
+        width = min(1480, max(1360, screen_width - 48))
+        height = min(960, max(760, screen_height - 96))
+        self.geometry(f"{width}x{height}")
+        self.minsize(1360, 760)
+        self.resizable(True, True)
+
+        shell = tk.Frame(self, bg=BG, padx=20, pady=16)
+        shell.pack(fill="both", expand=True)
+        shell.grid_columnconfigure(0, weight=1)
+        shell.grid_rowconfigure(2, weight=3)
+        shell.grid_rowconfigure(3, weight=2)
+
+        # Header keeps identity, current run status, and primary controls together.
+        header = tk.Frame(shell, bg=BG)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        header.grid_columnconfigure(0, weight=1)
+
+        title_block = tk.Frame(header, bg=BG)
+        title_block.grid(row=0, column=0, sticky="w")
         tk.Label(
-            hdr, text="CHAIR PRODUCTION LINE — HMI",
-            bg=HEADER, fg=ACCENT,
-            font=("Courier New", 15, "bold"),
-        ).pack()
+            title_block, text="CHAIRLINE  /  OPERATIONS",
+            bg=BG, fg=ACCENT, font=("Segoe UI", 9, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            title_block, text="Production overview",
+            bg=BG, fg=FG, font=("Segoe UI", 21, "bold"),
+        ).pack(anchor="w", pady=(1, 0))
 
-        # ── Counters + controls ────────────────────────────────────────
-        mid = tk.Frame(self, bg=BG, padx=20, pady=14)
-        mid.pack(fill="x")
-
-        self._assembled_var = tk.StringVar(value="0")
-        self._rejected_var  = tk.StringVar(value="0")
-
-        self._counter_tile("Assembled Chairs", self._assembled_var, GREEN, mid, col=0)
-        self._counter_tile("Total Rejects",  self._rejected_var,  RED,   mid, col=1)
-
-        btn_col = tk.Frame(mid, bg=BG)
-        btn_col.grid(row=0, column=2, padx=30)
-
-        self._btn_start = tk.Button(
-            btn_col, text="▶  START",
-            bg=GREEN, fg="#000", activebackground="#22a844",
-            font=("Courier New", 12, "bold"),
-            width=12, relief="flat", cursor="hand2",
-            command=self._start,
-        )
-        self._btn_start.pack(pady=5)
-
-        self._btn_stop = tk.Button(
-            btn_col, text="■  STOP",
-            bg=RED, fg="#fff", activebackground="#c0303a",
-            font=("Courier New", 12, "bold"),
-            width=12, relief="flat", cursor="hand2",
-            state="disabled",
-            command=self._stop_all,
-        )
-        self._btn_stop.pack(pady=5)
-
-        # ── Status line ────────────────────────────────────────────────
         self._status_var = tk.StringVar(value="■ Idle")
+        self._status_label = tk.Label(
+            header, textvariable=self._status_var,
+            bg=CARD, fg=AMBER, padx=14, pady=8,
+            font=("Segoe UI", 10, "bold"),
+        )
+        self._status_label.grid(row=0, column=1, padx=(12, 14))
+
+        controls = tk.Frame(header, bg=BG)
+        controls.grid(row=0, column=2, sticky="e")
+        self._btn_start = tk.Button(
+            controls, text="▶  START", command=self._start,
+            bg=GREEN, fg="#06251b", activebackground="#6ee7b7",
+            font=("Segoe UI", 10, "bold"), width=12,
+            relief="flat", cursor="hand2", padx=8, pady=10,
+        )
+        self._btn_start.pack(side="left", padx=(0, 8))
+        self._btn_stop = tk.Button(
+            controls, text="■  STOP", command=self._stop_all,
+            bg="#44202b", fg="#fecdd3", activebackground="#6b2938",
+            font=("Segoe UI", 10, "bold"), width=12,
+            relief="flat", cursor="hand2", padx=8, pady=10,
+            state="disabled",
+        )
+        self._btn_stop.pack(side="left")
+
+        # Keep production KPIs on one row for quick scanning.
+        metrics = tk.Frame(shell, bg=BG)
+        metrics.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        metrics.grid_columnconfigure(0, weight=1)
+        metrics.grid_columnconfigure(1, weight=1)
+        self._assembled_var = tk.StringVar(value="0")
+        self._rejected_var = tk.StringVar(value="0")
+        self._counter_tile(
+            "ASSEMBLED CHAIRS", self._assembled_var, GREEN, metrics, col=0,
+        )
+        self._counter_tile(
+            "TOTAL REJECTS", self._rejected_var, RED, metrics, col=1,
+        )
+
+        # Main work area pairs the flow visualization with rejection details.
+        workspace = tk.Frame(shell, bg=BG)
+        workspace.grid(row=2, column=0, sticky="nsew", pady=(0, 14))
+        workspace.grid_columnconfigure(0, weight=7, minsize=900)
+        workspace.grid_columnconfigure(1, weight=4, minsize=360)
+        workspace.grid_rowconfigure(0, weight=1)
+
+        pipe_card = tk.Frame(
+            workspace, bg=PANEL, padx=16, pady=14,
+            highlightthickness=1, highlightbackground=BORDER,
+        )
+        pipe_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         tk.Label(
-            self, textvariable=self._status_var,
-            bg=BG, fg=AMBER,
-            font=("Courier New", 10),
-        ).pack(anchor="w", padx=22, pady=(0, 4))
-
-        # ── Thermal control panel ──────────────────────────────────────
-        self._build_thermal_panel()
-
-        # ── Pipeline diagram ───────────────────────────────────────────
-        pipe_frame = tk.Frame(self, bg=BG)
-        pipe_frame.pack(fill="x", padx=10)
+            pipe_card, text="Production flow",
+            bg=PANEL, fg=FG, font=("Segoe UI", 13, "bold"),
+        ).pack(anchor="w")
         tk.Label(
-            pipe_frame, text="PRODUCTION PIPELINE",
-            bg=BG, fg=FG_DIM,
-            font=("Courier New", 9, "bold"),
-        ).pack(anchor="w", padx=10, pady=(0, 3))
-        self._build_pipeline(pipe_frame)
+            pipe_card, text="Seven component streams converge through assembly, QC, packaging, and shipping",
+            bg=PANEL, fg=FG_DIM, font=("Segoe UI", 9),
+        ).pack(anchor="w", pady=(2, 8))
+        self._build_pipeline(pipe_card)
 
-        # ── Divider ────────────────────────────────────────────────────
-        tk.Frame(self, bg=ACCENT, height=2).pack(fill="x")
+        log_card = tk.Frame(
+            workspace, bg=PANEL, padx=16, pady=14,
+            highlightthickness=1, highlightbackground=BORDER,
+        )
+        log_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self._build_rejection_log(log_card)
 
-        # ── Rejection log ──────────────────────────────────────────────
-        log_area = tk.Frame(self, bg=BG, padx=20, pady=10)
-        log_area.pack(fill="both", expand=True)
+        # The oven control panel occupies the former full-width rejection-log row.
+        oven_card = tk.Frame(
+            shell, bg=PANEL, padx=16, pady=14,
+            highlightthickness=1, highlightbackground=BORDER,
+        )
+        oven_card.grid(row=3, column=0, sticky="nsew")
+        self._build_thermal_panel(oven_card)
 
+    def _build_rejection_log(self, parent: tk.Frame) -> None:
         tk.Label(
-            log_area, text="REJECTION LOG",
-            bg=BG, fg=FG_DIM,
-            font=("Courier New", 9, "bold"),
-        ).pack(anchor="w", pady=(0, 4))
+            parent, text="Rejection log",
+            bg=PANEL, fg=FG, font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
 
         style = ttk.Style(self)
         style.theme_use("default")
-        style.configure("HMI.Treeview",
-                        background=PANEL, foreground=FG,
-                        fieldbackground=PANEL, rowheight=22,
-                        font=("Courier New", 9))
-        style.configure("HMI.Treeview.Heading",
-                        background=HEADER, foreground=ACCENT,
-                        font=("Courier New", 9, "bold"), relief="flat")
-        style.map("HMI.Treeview",
-                  background=[("selected", ACCENT)],
-                  foreground=[("selected", "#000")])
+        style.configure(
+            "HMI.Treeview", background=CARD, foreground=FG,
+            fieldbackground=CARD, rowheight=27, borderwidth=0,
+            font=("Segoe UI", 9),
+        )
+        style.configure(
+            "HMI.Treeview.Heading", background=HEADER, foreground=FG_DIM,
+            font=("Segoe UI", 9, "bold"), relief="flat", padding=(8, 7),
+        )
+        style.map(
+            "HMI.Treeview",
+            background=[("selected", "#164e63")],
+            foreground=[("selected", FG)],
+        )
 
         cols = ("Item", "Station", "Reason")
-        wrap = tk.Frame(log_area, bg=BG)
+        wrap = tk.Frame(parent, bg=PANEL)
         wrap.pack(fill="both", expand=True)
-
+        wrap.grid_columnconfigure(0, weight=1)
+        wrap.grid_rowconfigure(0, weight=1)
         self._tree = ttk.Treeview(
             wrap, columns=cols, show="headings",
-            style="HMI.Treeview", height=10,
+            style="HMI.Treeview", height=8,
         )
-        for col, w in zip(cols, (170, 180, 260)):
-            self._tree.heading(col, text=col)
-            self._tree.column(col, width=w, anchor="w")
-
+        for col, width, minimum in zip(cols, (75, 100, 135), (60, 70, 100)):
+            self._tree.heading(col, text=col.upper())
+            self._tree.column(
+                col, width=width, minwidth=minimum,
+                anchor="w", stretch=(col == "Reason"),
+            )
         sb = ttk.Scrollbar(wrap, orient="vertical", command=self._tree.yview)
         self._tree.configure(yscrollcommand=sb.set)
-        self._tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-
-        tk.Frame(self, bg=BG, height=8).pack()
+        self._tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
 
     def _counter_tile(self, label: str, var: tk.StringVar,
                       color: str, parent: tk.Frame, col: int) -> None:
-        tile = tk.Frame(parent, bg=PANEL, padx=22, pady=10)
-        tile.grid(row=0, column=col, padx=10)
-        tk.Label(tile, text=label, bg=PANEL, fg=FG_DIM,
-                 font=("Courier New", 9)).pack()
-        tk.Label(tile, textvariable=var, bg=PANEL, fg=color,
-                 font=("Courier New", 30, "bold")).pack()
+        tile = tk.Frame(
+            parent, bg=PANEL, padx=18, pady=10,
+            highlightthickness=1, highlightbackground=BORDER,
+        )
+        tile.grid(
+            row=0, column=col, sticky="ew",
+            padx=(0, 8) if col == 0 else (8, 0),
+        )
+        tk.Label(
+            tile, text=label, bg=PANEL, fg=FG_DIM,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            tile, textvariable=var, bg=PANEL, fg=color,
+            font=("Segoe UI", 25, "bold"),
+        ).pack(side="right")
 
     # ------------------------------------------------------------------
     # Thermal panel
     # ------------------------------------------------------------------
 
-    def _build_thermal_panel(self) -> None:
-        outer = tk.Frame(self, bg=BG, padx=20, pady=6)
-        outer.pack(fill="x")
-
+    def _build_thermal_panel(self, parent: tk.Frame) -> None:
+        heading = tk.Frame(parent, bg=PANEL)
+        heading.pack(fill="x")
         tk.Label(
-            outer, text="INK TEMPERATURE CONTROL  (PID)",
-            bg=BG, fg=FG_DIM,
-            font=("Courier New", 9, "bold"),
-        ).pack(anchor="w", pady=(0, 4))
+            heading, text="Powder-coat cure oven",
+            bg=PANEL, fg=FG, font=("Segoe UI", 13, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            heading, text="PID TEMPERATURE CONTROL",
+            bg=PANEL, fg=FG_DIM, font=("Segoe UI", 8, "bold"),
+        ).pack(side="left", padx=(12, 0), pady=(3, 0))
 
-        tiles = tk.Frame(outer, bg=BG)
-        tiles.pack(anchor="w")
+        readouts = tk.Frame(parent, bg=PANEL)
+        readouts.pack(fill="x", pady=(12, 10))
+        for column, weight in enumerate((2, 1, 1, 1)):
+            readouts.grid_columnconfigure(column, weight=weight, uniform="oven")
 
-        # ── Temperature tile ───────────────────────────────────────────
-        t_tile = tk.Frame(tiles, bg=PANEL, padx=18, pady=8)
-        t_tile.grid(row=0, column=0, padx=(0, 8))
-        tk.Label(t_tile, text="TEMPERATURE", bg=PANEL, fg=FG_DIM,
-                 font=("Courier New", 9)).pack()
-        self._temp_var   = tk.StringVar(value="—")
-        self._temp_label = tk.Label(t_tile, textvariable=self._temp_var,
-                                    bg=PANEL, fg=FG_DIM,
-                                    font=("Courier New", 22, "bold"))
-        self._temp_label.pack()
-        tk.Label(t_tile, text=f"SP: {TEMP_SETPOINT:.1f} °C  |  FAULT < {TEMP_MIN_FAULT:.0f} °C",
-                 bg=PANEL, fg=FG_DIM, font=("Courier New", 8)).pack()
-
-        # ── Heater tile ────────────────────────────────────────────────
-        h_tile = tk.Frame(tiles, bg=PANEL, padx=18, pady=8)
-        h_tile.grid(row=0, column=1, padx=8)
-        tk.Label(h_tile, text="HEATER OUTPUT", bg=PANEL, fg=FG_DIM,
-                 font=("Courier New", 9)).pack()
-        self._heater_var   = tk.StringVar(value="—")
-        self._heater_label = tk.Label(h_tile, textvariable=self._heater_var,
-                                      bg=PANEL, fg=FG_DIM,
-                                      font=("Courier New", 22, "bold"))
-        self._heater_label.pack()
-        self._heater_hw_var   = tk.StringVar(value="—")
-        self._heater_hw_label = tk.Label(h_tile, textvariable=self._heater_hw_var,
-                                         bg=PANEL, fg=FG_DIM,
-                                         font=("Courier New", 8))
-        self._heater_hw_label.pack()
-
-        # ── Controller status tile ─────────────────────────────────────
-        p_tile = tk.Frame(tiles, bg=PANEL, padx=18, pady=8)
-        p_tile.grid(row=0, column=2, padx=8)
-        tk.Label(p_tile, text="CONTROLLER", bg=PANEL, fg=FG_DIM,
-                 font=("Courier New", 9)).pack()
-        self._pid_var   = tk.StringVar(value="—")
-        self._pid_label = tk.Label(p_tile, textvariable=self._pid_var,
-                                   bg=PANEL, fg=FG_DIM,
-                                   font=("Courier New", 13, "bold"))
-        self._pid_label.pack(pady=6)
-
-        # ── Heater toggle button ───────────────────────────────────────
-        tog_tile = tk.Frame(tiles, bg=BG, padx=8, pady=8)
-        tog_tile.grid(row=0, column=3, padx=8)
-        tk.Label(tog_tile, text="MANUAL CONTROL", bg=BG, fg=FG_DIM,
-                 font=("Courier New", 9)).pack()
-        self._heater_btn = tk.Button(
-            tog_tile, text="● HEATER ON",
-            bg=GREEN, fg="#000", activebackground="#22a844",
-            font=("Courier New", 11, "bold"),
-            width=14, relief="flat", cursor="hand2",
-            command=self._toggle_heater,
+        temperature_card = tk.Frame(readouts, bg=CARD, padx=16, pady=10)
+        temperature_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        tk.Label(
+            temperature_card, text="OVEN TEMPERATURE",
+            bg=CARD, fg=FG_DIM, font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w")
+        self._temp_var = tk.StringVar(value="—")
+        self._temp_label = tk.Label(
+            temperature_card, textvariable=self._temp_var,
+            bg=CARD, fg=FG, font=("Segoe UI", 28, "bold"),
         )
-        self._heater_btn.pack(pady=6)
+        self._temp_label.pack(anchor="w")
+        tk.Label(
+            temperature_card,
+            text=f"Target {TEMP_SETPOINT:.0f} °C   ·   Alarm below {TEMP_MIN_FAULT:.0f} °C",
+            bg=CARD, fg=FG_DIM, font=("Segoe UI", 9),
+        ).pack(anchor="w")
 
-        # ── Alarm bar ──────────────────────────────────────────────────
-        self._alarm_var   = tk.StringVar(value="  ■  THERMAL: IDLE")
-        self._alarm_bar   = tk.Frame(outer, bg=PANEL, padx=10, pady=5)
-        self._alarm_bar.pack(fill="x", pady=(8, 0))
+        heater_card = tk.Frame(readouts, bg=CARD, padx=14, pady=12)
+        heater_card.grid(row=0, column=1, sticky="nsew", padx=6)
+        tk.Label(
+            heater_card, text="HEATER OUTPUT",
+            bg=CARD, fg=FG_DIM, font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w")
+        self._heater_var = tk.StringVar(value="—")
+        self._heater_label = tk.Label(
+            heater_card, textvariable=self._heater_var,
+            bg=CARD, fg=FG, font=("Segoe UI", 21, "bold"),
+        )
+        self._heater_label.pack(anchor="w", pady=(2, 0))
+        self._heater_hw_var = tk.StringVar(value="—")
+        self._heater_hw_label = tk.Label(
+            heater_card, textvariable=self._heater_hw_var,
+            bg=CARD, fg=FG_DIM, font=("Segoe UI", 8),
+        )
+        self._heater_hw_label.pack(anchor="w")
+
+        pid_card = tk.Frame(readouts, bg=CARD, padx=14, pady=12)
+        pid_card.grid(row=0, column=2, sticky="nsew", padx=6)
+        tk.Label(
+            pid_card, text="PID CONTROLLER",
+            bg=CARD, fg=FG_DIM, font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w")
+        self._pid_var = tk.StringVar(value="—")
+        self._pid_label = tk.Label(
+            pid_card, textvariable=self._pid_var,
+            bg=CARD, fg=FG, font=("Segoe UI", 14, "bold"),
+        )
+        self._pid_label.pack(anchor="w", pady=(10, 0))
+
+        manual_card = tk.Frame(readouts, bg=CARD, padx=14, pady=12)
+        manual_card.grid(row=0, column=3, sticky="nsew", padx=(6, 0))
+        tk.Label(
+            manual_card, text="MANUAL BURNER CONTROL",
+            bg=CARD, fg=FG_DIM, font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w")
+        self._heater_btn = tk.Button(
+            manual_card, text="●  HEATER ON",
+            bg=GREEN, fg="#06251b", activebackground="#6ee7b7",
+            font=("Segoe UI", 9, "bold"), width=14,
+            relief="flat", cursor="hand2", command=self._toggle_heater,
+            padx=8, pady=8,
+        )
+        self._heater_btn.pack(anchor="w", pady=(7, 0))
+
+        self._alarm_var = tk.StringVar(value="●  THERMAL STATUS: IDLE")
+        self._alarm_bar = tk.Frame(parent, bg=CARD, padx=12, pady=8)
+        self._alarm_bar.pack(fill="x")
         self._alarm_label = tk.Label(
             self._alarm_bar, textvariable=self._alarm_var,
-            bg=PANEL, fg=FG_DIM,
-            font=("Courier New", 10, "bold"),
+            bg=CARD, fg=FG_DIM, font=("Segoe UI", 9, "bold"),
+            justify="left", anchor="w", wraplength=900,
         )
-        self._alarm_label.pack(side="left")
+        self._alarm_label.pack(side="left", fill="x", expand=True)
         self._reset_btn = tk.Button(
             self._alarm_bar, text="RESET ALARM",
-            bg=AMBER, fg="#000", activebackground="#d4892f",
-            font=("Courier New", 9, "bold"),
-            relief="flat", cursor="hand2",
-            state="disabled",
-            command=self._reset_alarm,
+            bg=AMBER, fg="#302000", activebackground="#fcd34d",
+            font=("Segoe UI", 8, "bold"), relief="flat", cursor="hand2",
+            state="disabled", command=self._reset_alarm,
+            padx=10, pady=7,
         )
         self._reset_btn.pack(side="right", padx=(8, 0))
 
@@ -615,9 +734,11 @@ class HMI(tk.Tk):
     # ------------------------------------------------------------------
 
     def _build_pipeline(self, parent: tk.Frame) -> None:
-        c = tk.Canvas(parent, bg=PANEL, width=_CW, height=_CH,
-                      highlightthickness=0)
-        c.pack(padx=10, pady=(0, 8))
+        c = tk.Canvas(
+            parent, bg=CARD, width=_CW, height=_CH,
+            highlightthickness=0, borderwidth=0,
+        )
+        c.pack(anchor="center", expand=True, pady=(10, 0))
         self._pipe_canvas = c
 
         abbr = {"Frame": "FRAME", "Hexagonal_Screw": "HEX", "Washer": "WASH", "Flat_Head_Screw": "FLAT", "Rubber_feet": "RUBBER", "Wooden_Back_Rest": "BACK", "Wooden_Seat": "SEAT"}
@@ -626,13 +747,13 @@ class HMI(tk.Tk):
             x0, y0 = cx - _BHW, cy - _BHH
             x1, y1 = cx + _BHW, cy + _BHH
             r = c.create_rectangle(x0, y0, x1, y1,
-                                   fill=PANEL, outline=FG_DIM, width=1)
+                                   fill=CARD, outline=BORDER, width=1)
             t = c.create_text(cx, cy, text=label, fill=FG_DIM,
-                              font=("Courier New", 7, "bold"), justify="center")
+                              font=("Segoe UI", 8, "bold"), justify="center")
             self._stage_items[key] = (r, t)
 
         def arrow(x1: int, y1: int, x2: int, y2: int) -> None:
-            c.create_line(x1, y1, x2, y2, fill=FG_DIM, width=1,
+            c.create_line(x1, y1, x2, y2, fill=BORDER, width=2,
                           arrow=tk.LAST, arrowshape=(5, 7, 3))
 
         for name, y in _LANE_Y.items():
@@ -660,7 +781,7 @@ class HMI(tk.Tk):
     def _highlight_stage(self, stage: str, component: str) -> None:
         if self._active_stage and self._active_stage in self._stage_items:
             r, t = self._stage_items[self._active_stage]
-            self._pipe_canvas.itemconfig(r, fill=PANEL, outline=FG_DIM)
+            self._pipe_canvas.itemconfig(r, fill=CARD, outline=BORDER)
             self._pipe_canvas.itemconfig(t, fill=FG_DIM)
 
         self._active_stage = stage
@@ -673,7 +794,7 @@ class HMI(tk.Tk):
 
     def _reset_pipeline(self) -> None:
         for r, t in self._stage_items.values():
-            self._pipe_canvas.itemconfig(r, fill=PANEL, outline=FG_DIM)
+            self._pipe_canvas.itemconfig(r, fill=CARD, outline=BORDER)
             self._pipe_canvas.itemconfig(t, fill=FG_DIM)
         self._active_stage = None
 
@@ -692,6 +813,7 @@ class HMI(tk.Tk):
         self._rejected_var.set("0")
         self._tree.delete(*self._tree.get_children())
         self._status_var.set("● Running")
+        self._status_label.config(fg=GREEN)
         self._reset_pipeline()
 
         # Reset thermal display
@@ -711,8 +833,10 @@ class HMI(tk.Tk):
 
         # Reset heater to ON
         self._heater_enabled.set()
-        self._heater_btn.config(text="● HEATER ON", bg=GREEN, fg="#000",
-                                activebackground="#22a844")
+        self._heater_btn.config(
+            text="●  HEATER ON", bg=GREEN, fg="#06251b",
+            activebackground="#6ee7b7",
+        )
 
         self._machine_state = "Productive"
         self._stop_event.clear()
@@ -758,12 +882,16 @@ class HMI(tk.Tk):
     def _toggle_heater(self) -> None:
         if self._heater_enabled.is_set():
             self._heater_enabled.clear()
-            self._heater_btn.config(text="■ HEATER OFF", bg=RED, fg="#fff",
-                                    activebackground="#c0303a")
+            self._heater_btn.config(
+                text="■  HEATER OFF", bg=RED, fg="#fff",
+                activebackground="#fda4af",
+            )
         else:
             self._heater_enabled.set()
-            self._heater_btn.config(text="● HEATER ON", bg=GREEN, fg="#000",
-                                    activebackground="#22a844")
+            self._heater_btn.config(
+                text="●  HEATER ON", bg=GREEN, fg="#06251b",
+                activebackground="#6ee7b7",
+            )
 
     # ------------------------------------------------------------------
     # Event pump  (UI thread, every 50 ms)
@@ -792,6 +920,9 @@ class HMI(tk.Tk):
 
                 elif t == EVT_STATUS:
                     self._status_var.set(evt["msg"])
+                    self._status_label.config(
+                        fg=GREEN if "Running" in evt["msg"] else FG_DIM
+                    )
 
                 elif t == EVT_STOPPED:
                     self._machine_state = "Standby"
@@ -808,8 +939,10 @@ class HMI(tk.Tk):
                     self._handle_recovered_event()
 
                 elif t == EVT_HEATER_TRIPPED:
-                    self._heater_btn.config(text="■ HEATER OFF", bg=RED,
-                                            fg="#fff", activebackground="#c0303a")
+                    self._heater_btn.config(
+                        text="■  HEATER OFF", bg=RED, fg="#fff",
+                        activebackground="#fda4af",
+                    )
 
         except queue.Empty:
             pass
@@ -820,6 +953,9 @@ class HMI(tk.Tk):
         heater    = evt["heater"]
         fault     = evt["fault"]
         manual_on = evt.get("manual_on", True)
+        pid_state = "FAILED" if fault or not manual_on else (
+            "ACTIVE" if abs(temp - TEMP_SETPOINT) <= 2.0 else "ADJUSTING"
+        )
 
         self._current_temp = temp
         self._temp_var.set(f"{temp:.1f} °C")
@@ -830,6 +966,7 @@ class HMI(tk.Tk):
             "temperature":   temp,
             "heater_output": heater,
             "manual_on":     manual_on,
+            "pid_state":     pid_state,
             "fault":         fault,
             "parts_total":   self._n_assembled,
             "rejects":       self._n_rejected,
@@ -874,13 +1011,14 @@ class HMI(tk.Tk):
         self._thermal_fault  = True
         self._machine_state  = "Fault"
         msg = (
-            f"  ⚠  ALARM — INK TEMP TOO LOW: {temp:.1f} °C"
+            f"  ⚠  ALARM — OVEN TEMP TOO LOW: {temp:.1f} °C"
             f"  (min {TEMP_MIN_FAULT:.0f} °C) — Turn heater ON to recover  ⚠"
         )
         self._alarm_var.set(msg)
         self._alarm_bar.config(bg=RED)
         self._alarm_label.config(bg=RED, fg="#ffffff")
         self._status_var.set("⚠ FAULT — Turn heater ON to recover temperature")
+        self._status_label.config(fg=RED)
         # Stop only the production line; thermal controller keeps running
         # so the operator can turn the heater on and let temperature recover.
         self._stop()
@@ -895,6 +1033,7 @@ class HMI(tk.Tk):
         )
         self._reset_btn.config(state="normal")
         self._status_var.set("● Temperature recovered — reset alarm then press START")
+        self._status_label.config(fg=AMBER)
 
     def _reset_alarm(self) -> None:
         self._thermal_fault = False
@@ -904,6 +1043,7 @@ class HMI(tk.Tk):
         self._alarm_label.config(bg=PANEL, fg=FG_DIM)
         self._reset_btn.config(state="disabled")
         self._status_var.set("■ Idle — press START to run")
+        self._status_label.config(fg=FG_DIM)
         self._update_start_btn()
 
     def destroy(self) -> None:
