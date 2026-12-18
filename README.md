@@ -1,0 +1,148 @@
+# Chair Production Line
+
+This project contains a chair-manufacturing simulation, a desktop HMI, a
+powder-coat cure-oven controller simulation, and optional InfluxDB/Grafana
+telemetry.
+
+## What the scripts do
+
+- `prod.py` models the production line: components are made and inspected,
+  collected in bins, assembled into chairs, inspected again, packaged, and
+  shipped. Run it for a short console demonstration.
+- `anim.py` animates the component lanes and chair assembly process, then
+  saves `chair_production_line.gif` in the current directory.
+- `hmi.py` opens a Tkinter operator interface. Use **START** and **STOP** to
+  operate the line, the heater button for manual burner control, and the alarm
+  reset after the oven temperature recovers. Production stops on a low
+  temperature fault.
+- `producer.py` independently simulates production and oven telemetry and
+  writes it to InfluxDB. It is a data producer; it does not operate the HMI
+  production-line thread.
+- `docker-compose.yml` runs InfluxDB 2.x and Grafana locally.
+
+## Requirements
+
+- Python 3.9 or later
+- Docker Desktop with Docker Compose, for InfluxDB and Grafana
+- `influxdb-client` for InfluxDB writes; `matplotlib` and `pillow` for the
+  animation. Tkinter is included with most standard Windows Python installers.
+
+From PowerShell in this project folder, install the Python packages:
+
+```powershell
+python -m pip install influxdb-client matplotlib pillow
+```
+
+## Run the simulations
+
+Run each command from this folder:
+
+```powershell
+python prod.py
+python anim.py
+python hmi.py
+```
+
+`prod.py` prints a five-chair production report. `anim.py` renders the animation
+and writes the GIF when it finishes. In `hmi.py`, click **START** to start the
+line and oven simulation. The heater starts enabled; use the heater control
+button to turn it off or back on. A low oven temperature stops production. Turn
+the heater back on, wait for the temperature to recover, click **RESET ALARM**,
+then click **START** to resume.
+
+The HMI and `producer.py` can both send telemetry to InfluxDB. The HMI starts
+its oven thread when production is started. `producer.py` writes one point
+every 0.5 seconds until stopped with **Ctrl+C**.
+
+## Start InfluxDB and Grafana
+
+Start Docker Desktop, then run:
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+The Compose file initializes:
+
+| Service | Address | Default login |
+| --- | --- | --- |
+| InfluxDB | <http://localhost:8086> | `admin` / `admin12345` |
+| Grafana | <http://localhost:3000> | `admin` / `admin` |
+
+The configured InfluxDB organization is `lecture`, bucket is `factory`, and
+demo token is `my-super-secret-token`. These credentials are for local
+development only. The Compose file persists data in Docker volumes; `docker
+compose down` stops the services without deleting those volumes.
+
+If Compose reports that container names `influxdb` or `grafana` are already
+in use, another project is using those names. Do not remove those containers
+or their volumes unless you know they are safe to remove; instead use the
+existing services or resolve the name conflict with the owner.
+
+## Configure Grafana to query InfluxDB
+
+The Compose file starts the services but does not include a provisioned
+Grafana dashboard or datasource. Configure a datasource once in Grafana:
+
+1. Sign in at <http://localhost:3000>.
+2. Open **Connections → Data sources → Add data source → InfluxDB**.
+3. Select **Flux** as the query language.
+4. Set the InfluxDB URL to `http://influxdb:8086` (Grafana reaches InfluxDB
+   over the Docker network).
+5. Set **Organization** to `lecture`, **Default Bucket** to `factory`, and
+   **Token** to `my-super-secret-token`.
+6. Save and test the datasource.
+
+To display a value, open **Explore**, choose the InfluxDB datasource and Flux,
+paste a query below, and run it. To keep a visualization, choose **Add to
+dashboard** or create a dashboard panel from the same query.
+
+### Temperature and heater output
+
+Use this query for a temperature time series:
+
+```flux
+from(bucket: "factory")
+  |> range(start: -1h)
+  |> filter(fn: (r) => r._measurement == "machine")
+  |> filter(fn: (r) => r._field == "temperature")
+  |> filter(fn: (r) => r.line == "A")
+  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)
+```
+
+To plot the actual temperature and setpoint together, replace the `_field`
+filter with:
+
+```flux
+|> filter(fn: (r) => r._field == "temperature" or r._field == "temp_setpoint")
+```
+
+In a dashboard panel, use **Time series** for changing numeric values and
+**Stat** for a latest-value display. Use **Table** or **State timeline** for
+the text status fields.
+
+### Telemetry fields
+
+Both writers use measurement `machine` and tag `line=A`. Some fields are
+produced only by one application:
+
+| Field | Meaning | Written by |
+| --- | --- | --- |
+| `temperature` | Simulated oven temperature in °C | HMI, producer |
+| `temp_setpoint` | Oven target temperature in °C | HMI, producer |
+| `heater_output` | PID burner command, percent | HMI, producer |
+| `heater_on` | HMI manual heater-enable state (`0`/`1`) | HMI |
+| `heater_ok` | Producer heater-trip state (`0`/`1`) | producer |
+| `pid_state` | `ACTIVE`, `ADJUSTING`, or `FAILED` controller state | HMI, producer |
+| `fault` | Low-temperature fault (`0`/`1`) | HMI, producer |
+| `parts_total` | HMI assembled-chair count; producer simulated part counter | HMI, producer |
+| `rejects` | Rejected-chair counter | HMI |
+| `state` | Machine state, such as `Productive`, `Standby`, or `Fault` | HMI, producer |
+
+To graph another numeric field, use the temperature query and change
+`r._field == "temperature"` to the desired field name, for example
+`heater_output`, `parts_total`, or `fault`. For text fields such as `state` and
+`pid_state`, remove `aggregateWindow` and use a **Table** or **State timeline**
+visualization. A writer must be running and sending data for the selected time
+range before Grafana can display samples.

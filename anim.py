@@ -1,20 +1,20 @@
 """
-ballpen_animation.py
-====================
-A visual companion to ballpen_production_line.py.
+anim.py
+=======
+A visual companion to prod.py.
 
 Shows the line as an animated conveyor:
   - Components are spawned at "Maker" stations and roll right.
   - At QC, defective parts fall off the belt; good ones land in their bin.
-  - When all four bins have at least one part, four components travel
+  - When all seven component bins have stock, one of each component travels
     diagonally into the Assembly station.
-  - A finished pen leaves Assembly and rides through Final QC and
+  - A finished chair leaves Assembly and rides through Final QC and
     Packaging into the Shipped tray.
   - Live counters at the bottom track makes / rejects / shipped.
 
 Run:
-    python ballpen_animation.py
-The script writes ballpen_production_line.gif next to itself.
+    python anim.py
+The script writes chair_production_line.gif next to itself.
 """
 
 import random
@@ -27,11 +27,11 @@ random.seed(42)
 # ---------------------------------------------------------------------------
 # Layout constants - one source of truth for where every station lives.
 # ---------------------------------------------------------------------------
-COMPONENT_TYPES = ["Frame", "Hexagonal_Screw", "Wascher", "Flat_Head_Screw", "Rubber_feet", "Wooden_Back_Rest", "Wooden_Seat"]
+COMPONENT_TYPES = ["Frame", "Hexagonal_Screw", "Washer", "Flat_Head_Screw", "Rubber_feet", "Wooden_Back_Rest", "Wooden_Seat"]
 COLORS = {
     "Frame":     "#74cefe",
     "Hexagonal_Screw": "#01b86e",
-    "Wascher":   "#005a26",
+    "Washer":   "#005a26",
     "Flat_Head_Screw": "#e74c3c",
     "Rubber_feet": "#f4a261",
     "Wooden_Back_Rest": "#3b27ae",
@@ -42,8 +42,12 @@ COLORS = {
 X_MAKER, X_QC, X_BIN          = 1.5, 3.5, 5.5
 X_ASSEMBLY, X_FINAL_QC        = 8.0, 10.0
 X_PACKAGING, X_SHIPPED        = 12.0, 14.0
-LANE_Y = {"barrel": 8, "tip": 6, "cartridge": 4, "cap": 2}
-PEN_Y  = 5.0
+LANE_Y = {
+    "Frame": 8, "Hexagonal_Screw": 7, "Washer": 6,
+    "Flat_Head_Screw": 5, "Rubber_feet": 4,
+    "Wooden_Back_Rest": 3, "Wooden_Seat": 2,
+}
+CHAIR_Y = 5.0
 SPEED  = 0.13           # x units per frame
 TOTAL_FRAMES = 260
 
@@ -57,7 +61,7 @@ ax.set_aspect("equal")
 ax.axis("off")
 fig.patch.set_facecolor("#f7f9fc")
 
-ax.text(7.75, 9.5, "Ball Pen Production Line",
+ax.text(7.75, 9.5, "Chair Production Line",
         ha="center", fontsize=18, weight="bold", color="#222")
 
 
@@ -80,20 +84,20 @@ for ct in COMPONENT_TYPES:
     draw_station(X_BIN,   y, 1.0, 0.9, "Bin",         "#fffacd")
     ax.plot([X_MAKER + 0.65, X_BIN - 0.5], [y, y],
             color="#bbb", linewidth=1, zorder=1)
-    ax.plot([X_BIN + 0.5, X_ASSEMBLY - 0.9], [y, PEN_Y],
+    ax.plot([X_BIN + 0.5, X_ASSEMBLY - 0.9], [y, CHAIR_Y],
             color="#bbb", linewidth=1, zorder=1)
 
 # Downstream
-draw_station(X_ASSEMBLY,   PEN_Y, 1.8, 5.0, "Assembly", "#ffe4e1")
-draw_station(X_FINAL_QC,   PEN_Y, 1.2, 0.9, "Final\nQC", "#cce5ff")
-draw_station(X_PACKAGING,  PEN_Y, 1.2, 0.9, "Pack",     "#d4edda")
-draw_station(X_SHIPPED,    PEN_Y, 1.5, 6.0, "Shipped",  "#e8f5e9")
+draw_station(X_ASSEMBLY,   CHAIR_Y, 1.8, 5.0, "Assembly", "#ffe4e1")
+draw_station(X_FINAL_QC,   CHAIR_Y, 1.2, 0.9, "Final\nQC", "#cce5ff")
+draw_station(X_PACKAGING,  CHAIR_Y, 1.2, 0.9, "Pack",     "#d4edda")
+draw_station(X_SHIPPED,    CHAIR_Y, 1.5, 6.0, "Shipped",  "#e8f5e9")
 
-ax.plot([X_ASSEMBLY + 0.9, X_FINAL_QC - 0.6], [PEN_Y, PEN_Y],
+ax.plot([X_ASSEMBLY + 0.9, X_FINAL_QC - 0.6], [CHAIR_Y, CHAIR_Y],
         color="#bbb", linewidth=1, zorder=1)
-ax.plot([X_FINAL_QC + 0.6, X_PACKAGING - 0.6], [PEN_Y, PEN_Y],
+ax.plot([X_FINAL_QC + 0.6, X_PACKAGING - 0.6], [CHAIR_Y, CHAIR_Y],
         color="#bbb", linewidth=1, zorder=1)
-ax.plot([X_PACKAGING + 0.6, X_SHIPPED - 0.75], [PEN_Y, PEN_Y],
+ax.plot([X_PACKAGING + 0.6, X_SHIPPED - 0.75], [CHAIR_Y, CHAIR_Y],
         color="#bbb", linewidth=1, zorder=1)
 
 # Live text overlays
@@ -142,7 +146,7 @@ def step_components(to_remove):
                 counters["rejected"] += 1
                 to_remove.append(it)
         elif stage == "to_assembly":
-            tx, ty = X_ASSEMBLY - 0.5, PEN_Y
+            tx, ty = X_ASSEMBLY - 0.5, CHAIR_Y
             dx, dy = tx - it["x"], ty - it["y"]
             dist = (dx * dx + dy * dy) ** 0.5
             if dist < SPEED:
@@ -153,15 +157,15 @@ def step_components(to_remove):
                 it["y"] += SPEED * dy / dist
 
 
-def step_pens(to_remove):
-    """Advance assembled pens through final QC, packaging, and shipping."""
+def step_chairs(to_remove):
+    """Advance assembled chairs through final QC, packaging, and shipping."""
     next_stage = {
         "to_final_qc":  ("to_packaging", X_FINAL_QC),
         "to_packaging": ("to_shipped",   X_PACKAGING),
         "to_shipped":   ("done",         X_SHIPPED),
     }
     for it in items:
-        if it["kind"] != "pen":
+        if it["kind"] != "chair":
             continue
         stage = it["stage"]
         nxt, target = next_stage[stage]
@@ -175,9 +179,9 @@ def step_pens(to_remove):
                 idx = counters["shipped"] - 1
                 col, row = idx % 4, idx // 4
                 sx = X_SHIPPED - 0.55 + col * 0.32
-                sy = PEN_Y - 2 + row * 0.45
+                sy = CHAIR_Y - 2 + row * 0.45
                 dot = Circle((sx, sy), 0.12,
-                             facecolor=COLORS["pen"], edgecolor="#333", zorder=4)
+                             facecolor=COLORS["Chair"], edgecolor="#333", zorder=4)
                 ax.add_patch(dot)
                 shipped_dots.append(dot)
                 to_remove.append(it)
@@ -216,14 +220,14 @@ def maybe_dispatch_assembly(frame):
             })
 
 
-def maybe_emit_pen():
-    """When 4 components have docked at Assembly, spit out a pen."""
+def maybe_emit_chair():
+    """Emit a chair once all seven components have reached Assembly."""
     global arrivals_at_assembly
-    if arrivals_at_assembly >= 6:
-        arrivals_at_assembly -= 6
+    if arrivals_at_assembly >= len(COMPONENT_TYPES):
+        arrivals_at_assembly -= len(COMPONENT_TYPES)
         items.append({
-            "type": "Chair", "kind": "Chair",
-            "x": X_ASSEMBLY + 0.5, "y": PEN_Y,
+            "type": "Chair", "kind": "chair",
+            "x": X_ASSEMBLY + 0.5, "y": CHAIR_Y,
             "defective": random.random() < 0.02,
             "stage": "to_final_qc",
         })
@@ -232,7 +236,7 @@ def maybe_emit_pen():
 def render_dynamic():
     """Draw circles for everything currently in motion + bin stacks."""
     for it in items:
-        radius = 0.22 if it["kind"] == "Chair" else 0.17
+        radius = 0.22 if it["kind"] == "chair" else 0.17
         c = Circle((it["x"], it["y"]), radius,
                    facecolor=COLORS[it["type"]],
                    edgecolor="#222", linewidth=1, zorder=5)
@@ -259,13 +263,13 @@ def update(frame):
     maybe_spawn_components()
     to_remove: list = []
     step_components(to_remove)
-    step_pens(to_remove)
+    step_chairs(to_remove)
     for it in to_remove:
         if it in items:
             items.remove(it)
 
     maybe_dispatch_assembly(frame)
-    maybe_emit_pen()
+    maybe_emit_chair()
     render_dynamic()
 
     m = counters["made"]
@@ -273,7 +277,7 @@ def update(frame):
         f"Made:  Frames {m['Frame']}   Hexagonal Screws {m['Hexagonal_Screw']}   "
         f"Washers {m['Washer']}   Flat Head Screws {m['Flat_Head_Screw']}   "
         f"Rubber Feet {m['Rubber_feet']}   Wooden Back Rests {m['Wooden_Back_Rest']}   "
-        f"Wooden Seats {m['Wooden_Seat']}   Chairs {m['Chair']}"
+        f"Wooden Seats {m['Wooden_Seat']}   Chairs {counters['shipped']}"
     )
     return [counter_text] + list(bin_labels.values()) + frame_artists + shipped_dots
 
@@ -284,6 +288,6 @@ def update(frame):
 ani = FuncAnimation(fig, update, frames=TOTAL_FRAMES, interval=50, blit=False)
 
 if __name__ == "__main__":
-    out = "ballpen_production_line.gif"
+    out = "chair_production_line.gif"
     ani.save(out, writer=PillowWriter(fps=20))
     print(f"Saved animation to {out}")
