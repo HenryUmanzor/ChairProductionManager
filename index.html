@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chair Production Line Simulation</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Source Sans Pro Font (Dimension Template Signature Typography) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,300;0,400;0,600;0,700;1,300;1,400&display=swap" rel="stylesheet">
+    <style>
+        /* =========================================================
+           HTML5 UP "Dimension" Inspired Styling
+           Soft Blue Main Palette & Soft Red Accents (White Text)
+           ========================================================= */
+        :root {
+            --bg-dark: #2c3e55;
+            --bg-mid: #3a5270;
+            --bg-light: #4a6b8c;
+            --bg-overlay: rgba(28, 42, 58, 0.72);
+            --panel-bg: rgba(42, 62, 86, 0.88);
+            --border-blue: rgba(173, 204, 230, 0.35);
+            --border-light: rgba(255, 255, 255, 0.88);
+            --accent-red: #d97b7b;
+            --accent-red-deep: #c96a6a;
+            --accent-red-soft: #e29595;
+            --accent-red-tint: rgba(217, 123, 123, 0.25);
+            --text-main: #ffffff;
+            --text-muted: rgba(255, 255, 255, 0.92);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            min-height: 100%;
+            font-family: 'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Atmospheric soft-blue full-viewport background with subtle radial glows and architectural grid */
+        #bg-wrapper {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            background:
+                radial-gradient(circle at 50% 30%, rgba(74, 107, 140, 0.65) 0%, rgba(58, 82, 112, 0.88) 48%, rgba(44, 62, 85, 0.98) 100%),
+                radial-gradient(circle at 80% 15%, rgba(217, 123, 123, 0.14) 0%, transparent 45%),
+                linear-gradient(rgba(173, 204, 230, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(173, 204, 230, 0.05) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+            pointer-events: none;
+        }
+
+        /* Main wrapper */
+        #wrapper {
+            position: relative;
+            z-index: 1;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 3rem 1.25rem;
+            transition: filter 0.35s ease, opacity 0.35s ease, transform 0.35s ease;
+        }
+
+        body.article-active #header,
+        body.article-active #footer {
+            opacity: 0;
+            transform: scale(0.95);
+            pointer-events: none;
+        }
+
+        /* Centered minimalist header */
+        #header {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            max-width: 100%;
+            margin: auto 0;
+            transition: opacity 0.32s ease, transform 0.32s ease;
+        }
+
+        /* Circular icon logo with soft red accent ring glow */
+        #header .logo {
+            width: 5.5rem;
+            height: 5.5rem;
+            border: 1.5px solid var(--accent-red-soft);
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            background: rgba(58, 82, 112, 0.45);
+            box-shadow: 0 0 24px rgba(217, 123, 123, 0.25), inset 0 0 12px rgba(217, 123, 123, 0.12);
+        }
+
+        /* Vertical connector lines */
+        #header .logo::after {
+            content: '';
+            position: absolute;
+            bottom: -3.5rem;
+            left: 50%;
+            width: 1px;
+            height: 3.5rem;
+            background: linear-gradient(to bottom, var(--accent-red-soft), var(--border-blue));
+            transform: translateX(-50%);
+        }
+
+        #header .content {
+            border-top: 1px solid var(--border-blue);
+            border-bottom: 1px solid var(--border-blue);
+            max-width: 46rem;
+            margin-top: 3.5rem;
+            padding: 2.75rem 2rem;
+            position: relative;
+        }
+
+        #header .content::after {
+            content: '';
+            position: absolute;
+            bottom: -3.5rem;
+            left: 50%;
+            width: 1px;
+            height: 3.5rem;
+            background: linear-gradient(to bottom, var(--border-blue), var(--accent-red-soft));
+            transform: translateX(-50%);
+        }
+
+        .tracked-title {
+            letter-spacing: 0.28em;
+            text-transform: uppercase;
+            font-weight: 600;
+            color: #ffffff;
+        }
+
+        .tracked-sub {
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            font-weight: 300;
+            color: rgba(255, 255, 255, 0.92);
+        }
+
+        /* Navigation Pill Bar */
+        #header nav {
+            margin-top: 3.5rem;
+        }
+
+        #header nav ul {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            border: 1px solid var(--border-blue);
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+            list-style: none;
+            background: rgba(42, 62, 86, 0.6);
+            backdrop-filter: blur(6px);
+        }
+
+        #header nav ul li {
+            border-left: 1px solid var(--border-blue);
+        }
+
+        #header nav ul li:first-child {
+            border-left: 0;
+        }
+
+        #header nav ul li a {
+            display: block;
+            padding: 0.78rem 1.35rem;
+            font-size: 0.78rem;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            color: #ffffff;
+            text-decoration: none;
+            transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+            white-space: nowrap;
+        }
+
+        #header nav ul li a:hover {
+            background-color: var(--accent-red-tint);
+            box-shadow: inset 0 -2px 0 var(--accent-red);
+            color: #ffffff;
+        }
+
+        #header nav ul li a:active {
+            background-color: rgba(201, 106, 106, 0.4);
+        }
+
+        /* Mobile stacked nav */
+        @media (max-width: 768px) {
+            #header nav ul {
+                flex-direction: column;
+                min-width: 14rem;
+            }
+            #header nav ul li {
+                border-left: 0;
+                border-top: 1px solid var(--border-blue);
+            }
+            #header nav ul li:first-child {
+                border-top: 0;
+            }
+            #header .content {
+                padding: 2rem 1.25rem;
+            }
+        }
+
+        /* Modal Overlay & Article Panel */
+        #modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 40;
+            background: var(--bg-overlay);
+            backdrop-filter: blur(6px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            overflow-y: auto;
+            padding: 2.5rem 1rem 4rem;
+        }
+
+        body.article-active #modal-backdrop {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .dim-article {
+            display: none;
+            position: relative;
+            width: 100%;
+            max-width: 56rem;
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border-blue);
+            border-radius: 4px;
+            padding: 3.25rem 2.75rem 2.75rem;
+            box-shadow: 0 25px 60px rgba(20, 32, 46, 0.55);
+            transform: translateY(14px);
+            opacity: 0;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            margin: auto 0;
+            color: #ffffff;
+        }
+
+        .dim-article.active {
+            display: block;
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        @media (max-width: 640px) {
+            .dim-article {
+                padding: 3.25rem 1.25rem 2rem;
+            }
+        }
+
+        /* Article Heading H2 with soft red underline accent */
+        .dim-article h2 {
+            display: inline-block;
+            font-size: 1.45rem;
+            font-weight: 600;
+            letter-spacing: 0.25em;
+            text-transform: uppercase;
+            color: #ffffff;
+            border-bottom: 2px solid var(--accent-red);
+            padding-bottom: 0.5rem;
+            margin-bottom: 1.75rem;
+        }
+
+        .dim-article h3 {
+            font-size: 0.92rem;
+            font-weight: 600;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: #ffffff;
+            margin-top: 1.75rem;
+            margin-bottom: 0.75rem;
+        }
+
+        /* Close (X) button with soft red hover state */
+        .close-btn {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            width: 2.75rem;
+            height: 2.75rem;
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(58, 82, 112, 0.45);
+            border: 1px solid var(--border-blue);
+            color: #ffffff;
+            cursor: pointer;
+            transition: background-color 0.2s ease, border-color 0.2s ease;
+        }
+
+        .close-btn:hover {
+            background-color: var(--accent-red-tint);
+            border-color: var(--accent-red);
+            color: #ffffff;
+        }
+
+        /* Styled Soft-Blue Dashed-Border Image Placeholders with Soft Red Hover */
+        .img-placeholder {
+            border: 1.5px dashed rgba(173, 204, 230, 0.48);
+            background: rgba(44, 62, 85, 0.55);
+            border-radius: 4px;
+            padding: 2rem 1.25rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            min-height: 11.5rem;
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .img-placeholder svg {
+            color: var(--accent-red-soft);
+        }
+
+        .img-placeholder:hover {
+            border-color: var(--accent-red);
+            background: rgba(217, 123, 123, 0.1);
+        }
+
+        /* Dimension-styled responsive tables with soft blue & soft red accents */
+        .dim-table-wrap {
+            width: 100%;
+            overflow-x: auto;
+            margin: 1.25rem 0 1.5rem;
+            border: 1px solid var(--border-blue);
+            border-radius: 4px;
+        }
+
+        .dim-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+            text-align: left;
+        }
+
+        .dim-table thead th {
+            background: rgba(58, 82, 112, 0.72);
+            border-top: 2px solid var(--accent-red);
+            border-bottom: 1.5px solid var(--accent-red-soft);
+            padding: 0.7rem 0.9rem;
+            font-size: 0.75rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            font-weight: 600;
+            color: #ffffff;
+        }
+
+        .dim-table tbody td {
+            padding: 0.65rem 0.9rem;
+            border-bottom: 1px solid rgba(173, 204, 230, 0.2);
+            color: #ffffff;
+            vertical-align: top;
+        }
+
+        .dim-table tbody tr:last-child td {
+            border-bottom: 0;
+        }
+
+        .dim-table tbody tr:hover td {
+            background: rgba(217, 123, 123, 0.12);
+        }
+
+        /* Inline code & code blocks with soft red left border accent */
+        .dim-code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            background: rgba(44, 62, 85, 0.8);
+            border: 1px solid var(--border-blue);
+            padding: 0.1rem 0.35rem;
+            border-radius: 3px;
+            font-size: 0.86em;
+            color: #ffffff;
+        }
+
+        .dim-pre {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            background: rgba(30, 44, 62, 0.88);
+            border: 1px solid var(--border-blue);
+            border-left: 3px solid var(--accent-red);
+            border-radius: 4px;
+            padding: 1rem 1.15rem;
+            overflow-x: auto;
+            font-size: 0.85rem;
+            line-height: 1.55;
+            color: #ffffff;
+        }
+
+        #footer {
+            margin-top: 2.5rem;
+            text-align: center;
+            transition: opacity 0.32s ease, transform 0.32s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Atmospheric full-viewport background -->
+    <div id="bg-wrapper"></div>
+
+    <!-- Landing Page Wrapper -->
+    <div id="wrapper">
+        <!-- Header -->
+        <header id="header">
+            <!-- Circular Diamond/Gear Icon Logo -->
+            <div class="logo" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-9 h-9 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.15">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 2L20 7v10l-8 5-8-5V7l8-5z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8l4 2.5v4.5L12 17.5 8 15v-4.5L12 8z" />
+                </svg>
+            </div>
+
+            <!-- Centered Title & Tagline -->
+            <div class="content">
+                <div class="inner">
+                    <h1 class="tracked-title text-2xl sm:text-4xl text-white mb-4">
+                        Chair Production Line Simulation
+                    </h1>
+                    <p class="tracked-sub text-xs sm:text-sm text-white/75 leading-relaxed max-w-xl mx-auto">
+                        Python discrete-event simulation &bull; Tkinter HMI &bull; PID Powder-Coat Cure Oven &bull; InfluxDB 2.7 &amp; Grafana 11.0.0
+                    </p>
+                </div>
+            </div>
+
+            <!-- Navigation Pill Bar -->
+            <nav aria-label="Main sections">
+                <ul>
+                    <li><a href="#intro" data-target="intro">Intro</a></li>
+                    <li><a href="#concept" data-target="concept">Concept</a></li>
+                    <li><a href="#code" data-target="code">Code</a></li>
+                    <li><a href="#pid-oven" data-target="pid-oven">PID &amp; Oven</a></li>
+                    <li><a href="#hmi" data-target="hmi">HMI</a></li>
+                    <li><a href="#telemetry" data-target="telemetry">Telemetry</a></li>
+                    <li><a href="#grafana" data-target="grafana">Grafana</a></li>
+                </ul>
+            </nav>
+        </header>
+
+        <!-- Footer -->
+        <footer id="footer">
+            <p class="tracked-sub text-[11px] text-white/50">
+                Chair Production Line Simulation &bull; Dimension Theme Architecture
+            </p>
+        </footer>
+    </div>
+
+    <!-- Modal Backdrop & Article Panels -->
+    <div id="modal-backdrop" role="dialog" aria-modal="true">
+
+        <!-- =========================================================
+             1. INTRO
+             ========================================================= -->
+        <article id="intro" class="dim-article" aria-labelledby="heading-intro">
+            <button class="close-btn" type="button" aria-label="Close modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+
+            <h2 id="heading-intro">Introduction</h2>
+
+            <!-- 2 Image Placeholders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 1: System Overview Banner</p>
+                    <p class="text-xs text-white/55 mt-1.5">Wide overview graphic showing the Python simulation, Tkinter HMI, cure oven, and Grafana monitoring stack.</p>
+                </div>
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 2: Regular Wooden Chair Exploded View</p>
+                    <p class="text-xs text-white/55 mt-1.5">Exploded CAD or schematic illustration labeling all seven components of the simulated chair.</p>
+                </div>
+            </div>
+
+            <!-- Exact Provided Introduction Paragraph -->
+            <p class="text-white/90 leading-relaxed text-[1.02rem] font-light">
+                This project simulates a chair production line in Python, gives an operator an HMI (Human-Machine Interface) to run it, and records the process in a time-series database. A chair is built from seven components: steel frame, hexagonal screw, washer, flat-head screw, rubber feet, wooden backrest and wooden seat. Each component is made, inspected, binned, assembled, inspected again, packaged and shipped (prod.py). A Tkinter HMI (hmi.py) starts and stops the line and shows the flow, the counters and a rejection log. Next to the line runs a simulated powder-coat cure oven, held at 190 &deg;C by a PID (Proportional Integral Derivative) controller that drives a gas burner; a temperature below 185 &deg;C raises an alarm and halts production. The HMI and a standalone script (producer.py) write temperature, burner output, fault and production counters to InfluxDB every 0.5 s, and Grafana queries them with Flux. An animation (anim.py) shows the same flow as a conveyor. The conclusion lists weaknesses found in the code, such as a scaling error in the PID integrator and hard-coded credentials, and the requirements for running a comparable system in a real plant.
+            </p>
+        </article>
+
+        <!-- =========================================================
+             2. CONCEPT
+             ========================================================= -->
+        <article id="concept" class="dim-article" aria-labelledby="heading-concept">
+            <button class="close-btn" type="button" aria-label="Close modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+
+            <h2 id="heading-concept">Task 1: Conceptualization</h2>
+
+            <!-- 2 Image Placeholders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 1: 7-Component Bill of Materials Diagram</p>
+                    <p class="text-xs text-white/55 mt-1.5">Visual breakdown of the frame, fasteners (x4* grouped), rubber feet, backrest, and seat.</p>
+                </div>
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 2: Production Line Concept Flowchart</p>
+                    <p class="text-xs text-white/55 mt-1.5">End-to-end flow diagram from component making and QC through bins, assembly, cure oven interlock, and shipping.</p>
+                </div>
+            </div>
+
+            <h3>Product &amp; Bill of Materials</h3>
+            <p class="text-white/85 leading-relaxed mb-4">
+                The product chosen for this research paper is a regular wooden chair due to the simplicity of its assembly and the repetitive nature of the manufacturing methods involved. The materials include:
+            </p>
+            <ol class="list-decimal list-inside space-y-1.5 text-white/85 mb-4 pl-2">
+                <li>Stain-less Steel Frame</li>
+                <li>Hexagonal Screws (x4*)</li>
+                <li>Washers (x4*)</li>
+                <li>Flat-Head Screws (x4*)</li>
+                <li>Rubber Feet (x4*)</li>
+                <li>Wooden Back Rest</li>
+                <li>Wooden Seat</li>
+            </ol>
+            <p class="text-sm italic text-white/65 border-l-2 border-white/30 pl-4 py-1 mb-6">
+                *These pieces need multiple of themselves to functionally assemble the product. However, to simplify the overall process and not create a mess in the pipeline, it was opted to merge the process to one of the pieces to account for 4 of them, and because the defect rates of these pieces are much lower individually, it appeared as the most reasonable option.
+            </p>
+
+            <h3>Description of the Production Line Concept</h3>
+            <p class="text-white/85 leading-relaxed">
+                The nature of simplicity was chosen by design, applying to the assembly and manufacturing of the individual components of the chair. Each of the 7 previously mentioned materials has its own station, where the parts have a <strong class="text-white font-semibold">5% chance</strong> to come out as defective. Then, a quality-control station removes defective parts and places the good ones in a queue to wait for their component types. Each bin contains at least 1 part of each (considering the grouped &times;4 parts). When each bin is filled, the items move into assembly, where the full assembly of the parts has a <strong class="text-white font-semibold">2% defect rate</strong>. In the final inspection, these defects are detected and disposed of, and the rest are packed and shipped. This process runs one chair at a time alongside a powder-coat oven held at <strong class="text-white font-semibold">~190 &deg;C</strong>. When the temperature drops below <strong class="text-white font-semibold">185 &deg;C</strong>, production halts until the operator performs a manual reset of the alarm.
+            </p>
+        </article>
+
+        <!-- =========================================================
+             3. CODE
+             ========================================================= -->
+        <article id="code" class="dim-article" aria-labelledby="heading-code">
+            <button class="close-btn" type="button" aria-label="Close modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+
+            <h2 id="heading-code">Task 2: Code &amp; Logic</h2>
+
+            <!-- 2 Image Placeholders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 1: Event Flow Architecture Diagram</p>
+                    <p class="text-xs text-white/55 mt-1.5">Simulation Threads &rarr; Event Queue &rarr; HMI &rarr; InfluxDB Writer &rarr; InfluxDB &amp; Grafana (+ producer.py).</p>
+                </div>
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 2: Conveyor Animation Frame Preview</p>
+                    <p class="text-xs text-white/55 mt-1.5">Still frame or preview GIF capture of <span class="dim-code">chair_production_line.gif</span> generated by <span class="dim-code">anim.py</span>.</p>
+                </div>
+            </div>
+
+            <h3>Overview of the Code</h3>
+            <p class="text-white/85 leading-relaxed mb-3">
+                The system has three layers: a simulation back end in Python, a Tkinter operator interface, and a monitoring layer made of InfluxDB and Grafana. The back end is split into small station classes so that the same model serves the console demo, the animation and the HMI. <span class="dim-code">anim.py</span> follows the layout of the ball-pen example from the lecture (make, QC, bin, assembly, final QC, pack, shipped) and extends it from four component lanes to seven.
+            </p>
+
+            <!-- TABLE 1: Overview of the Code -->
+            <p class="text-xs uppercase tracking-[0.14em] text-white/60 mt-4">Table 1 &mdash; Overview of Repository Files</p>
+            <div class="dim-table-wrap">
+                <table class="dim-table">
+                    <thead>
+                        <tr>
+                            <th>File</th>
+                            <th>Role</th>
+                            <th>Main Components</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="dim-code">prod.py</span></td>
+                            <td>Production-line model, console demo.</td>
+                            <td><span class="dim-code">Quality</span>, <span class="dim-code">Component</span>, <span class="dim-code">Chair</span>, <span class="dim-code">Station</span>, <span class="dim-code">ComponentMaker</span>, <span class="dim-code">QualityControl</span>, <span class="dim-code">AssemblyStation</span>, <span class="dim-code">FinalInspection</span>, <span class="dim-code">Packaging</span>, <span class="dim-code">ProductionLine</span></td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">anim.py</span></td>
+                            <td>Conveyor animation, saved as <span class="dim-code">chair_production_line.gif</span>.</td>
+                            <td><span class="dim-code">matplotlib</span> <span class="dim-code">FuncAnimation</span>, live lanes, bins, counters</td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">hmi.py</span></td>
+                            <td>Operator interface and oven simulation.</td>
+                            <td><span class="dim-code">HMI</span>, <span class="dim-code">InstrumentedLine</span>, <span class="dim-code">PIDController</span>, <span class="dim-code">ThermalController</span>, <span class="dim-code">InfluxDBWriter</span></td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">producer.py</span></td>
+                            <td>Standalone telemetry generator.</td>
+                            <td>Copy of the PID controller, random heater trips, InfluxDB writes</td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">docker-compose.yml</span></td>
+                            <td>Monitoring infrastructure.</td>
+                            <td>InfluxDB 2.7 and Grafana 11.0.0 containers with volumes</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>Back-End Logic &amp; Line Control</h3>
+            <p class="text-white/85 leading-relaxed mb-3">
+                In <span class="dim-code">prod.py</span>, a <span class="dim-code">Component</span> has a name, a serial number and a <span class="dim-code">Quality</span> (<span class="dim-code">OK</span> or <span class="dim-code">DEFECTIVE</span>). A <span class="dim-code">Chair</span> has one slot per component, a quality flag and a packaged flag, and <span class="dim-code">is_complete()</span> checks that all seven slots are filled. Every step on the line is a subclass of the abstract class <span class="dim-code">Station</span>, which stores a defect rate and the counters <span class="dim-code">processed</span> and <span class="dim-code">rejected</span>, and draws a random defect in <span class="dim-code">_maybe_defect()</span>.
+            </p>
+            <p class="text-white/85 leading-relaxed mb-4">
+                <span class="dim-code">ProductionLine</span> owns seven makers, seven inspectors and one queue (<span class="dim-code">deque</span>) per component type. <span class="dim-code">_refill_bins()</span> makes and inspects parts until each bin holds one good part. <span class="dim-code">_assemble_one()</span> takes one part from each bin, assembles, inspects and packages the chair. <span class="dim-code">run(target)</span> repeats this until the target number of chairs has shipped and prints a report. The line works on one chair at a time in one thread, and the random <strong class="text-white font-semibold">seed 42</strong> makes runs reproducible. With default rates, expected rejects are approximately <strong class="text-white font-semibold">0.40 rejects per shipped chair</strong> (<span class="dim-code">(7 &times; 0.05 / 0.95)</span> component rejects plus 2% chair rejects, divided by 98% chair yield).
+            </p>
+
+            <!-- TABLE 2: Stations -->
+            <p class="text-xs uppercase tracking-[0.14em] text-white/60 mt-4">Table 2 &mdash; Production Line Stations (<span class="dim-code">prod.py</span>)</p>
+            <div class="dim-table-wrap">
+                <table class="dim-table">
+                    <thead>
+                        <tr>
+                            <th>Station</th>
+                            <th>Function</th>
+                            <th>Defect Behavior</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="dim-code">Component_Maker</span></td>
+                            <td>Creates one component type with a running serial number</td>
+                            <td>5% of parts are marked defective</td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">Quality_Control</span></td>
+                            <td>Passes a part on or returns <span class="dim-code">None</span></td>
+                            <td>Detects every defective part, no false alarms</td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">Assembly_Station</span></td>
+                            <td>Builds a <span class="dim-code">Chair</span> from a dictionary of seven parts</td>
+                            <td>2% of chairs are marked defective</td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">Final_Inspection</span></td>
+                            <td>Rejects incomplete or defective chairs</td>
+                            <td>Detects every defective chair</td>
+                        </tr>
+                        <tr>
+                            <td><span class="dim-code">Packaging</span></td>
+                            <td>Sets <span class="dim-code">packaged = True</span></td>
+                            <td>None</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </article>
+
+        <!-- =========================================================
+             4. PID & OVEN
+             ========================================================= -->
+        <article id="pid-oven" class="dim-article" aria-labelledby="heading-pid">
+            <button class="close-btn" type="button" aria-label="Close modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+
+            <h2 id="heading-pid">PID Controller &amp; Oven Model</h2>
+
+            <!-- 2 Image Placeholders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 1: PID Step Response &amp; Dead-Time Graph</p>
+                    <p class="text-xs text-white/55 mt-1.5">Plot of the two-degree-of-freedom PID output and 20 s dead-time process response.</p>
+                </div>
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 2: Thermal Controller Heater Trip Recovery Curve</p>
+                    <p class="text-xs text-white/55 mt-1.5">Temperature drop after tick 600 trip (~30 s to cross 185 &deg;C) and recovery back to 190 &deg;C.</p>
+                </div>
+            </div>
+
+            <h3>Two-Degree-of-Freedom PID Control Law</h3>
+            <p class="text-white/85 leading-relaxed mb-3">
+                The cure oven is regulated by a two-degree-of-freedom PID (<span class="dim-code">hmi.py</span>, <span class="dim-code">producer.py</span>): proportional action on the weighted setpoint (<span class="dim-code">b = 0.6</span>), derivative action on the filtered measurement, back-calculation anti-windup, and output limits of 5 to 100%. The intended control law is:
+            </p>
+            <div class="bg-black/40 border border-white/25 rounded px-5 py-4 text-center font-mono text-base sm:text-lg text-white tracking-wide mb-5 overflow-x-auto">
+                u = K<sub>c</sub> &middot; [ b&middot;r &minus; y + (1 / T<sub>i</sub>) &int;(r &minus; y) dt &minus; T<sub>d</sub> &middot; (dy<sub>f</sub> / dt) ]
+            </div>
+
+            <!-- TABLE 3: PID Parameters -->
+            <p class="text-xs uppercase tracking-[0.14em] text-white/60 mt-4">Table 3 &mdash; PID Tuning Parameters (SIMC Method)</p>
+            <div class="dim-table-wrap">
+                <table class="dim-table">
+                    <thead>
+                        <tr>
+                            <th>Parameter</th>
+                            <th>Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Setpoint</td><td>190 &deg;C</td></tr>
+                        <tr><td>Gain K<sub>c</sub></td><td>3.0% per &deg;C</td></tr>
+                        <tr><td>Integral time T<sub>i</sub></td><td>160 s (K<sub>i</sub> = K<sub>c</sub> / T<sub>i</sub>)</td></tr>
+                        <tr><td>Derivative time T<sub>d</sub></td><td>8 s (K<sub>d</sub> = K<sub>c</sub> &middot; T<sub>d</sub>)</td></tr>
+                        <tr><td>Derivative filter T<sub>f</sub></td><td>0.8 s</td></tr>
+                        <tr><td>Setpoint weight b</td><td>0.6</td></tr>
+                        <tr><td>Anti-windup time T<sub>t</sub></td><td>36 s</td></tr>
+                        <tr><td>Output limits</td><td>5 to 100%</td></tr>
+                        <tr><td>Sample time</td><td>0.5 s</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="text-sm text-white/75 mb-5">
+                The values come from SIMC tuning of an assumed process model: gain <strong class="text-white">2.5 &deg;C per %</strong>, time constant <strong class="text-white">300 s</strong>, dead time <strong class="text-white">20 s</strong>.
+            </p>
+
+            <h3>Oven Model, Fault Logic &amp; Threads</h3>
+            <ul class="list-disc list-inside space-y-2 text-white/85 leading-relaxed mb-4">
+                <li><strong class="text-white">ThermalController:</strong> Runs every 0.5 s. The PID output passes through a <strong class="text-white">41-sample buffer</strong> implementing the 20 s dead time. The oven follows a first-order lag towards an equilibrium of <span class="dim-code">20 &deg;C + 2.5 &times; output</span>, with a 300 s time constant, a small random disturbance, and a heating-rate cap of <strong class="text-white">15 &deg;C per minute</strong>. Starts in steady state at <strong class="text-white">190 &deg;C and 68% output</strong> with the integrator preloaded.</li>
+                <li><strong class="text-white">Fault logic:</strong> Below <strong class="text-white">185 &deg;C</strong>, sets a fault flag, reports 0% output, and posts one <span class="dim-code">fault</span> event. When back above 185 &deg;C it posts a <span class="dim-code">recovered</span> event, but the alarm stays latched until <span class="dim-code">RESET ALARM</span> is pressed. In the HMI, at <strong class="text-white">300 s (tick 600)</strong> the heater-enable flag is cleared to simulate a hardware trip; the oven crosses 185 &deg;C about <strong class="text-white">30 s later</strong> (20 s dead time + ~9 s cooling).</li>
+                <li><strong class="text-white">Threads and events:</strong> Production line and oven each run in their own thread, sending events to the UI via <span class="dim-code">queue.Queue</span>: <span class="dim-code">assembled</span>, <span class="dim-code">rejected</span>, <span class="dim-code">stage</span>, <span class="dim-code">status</span>, <span class="dim-code">stopped</span>, <span class="dim-code">temp</span>, <span class="dim-code">fault</span>, <span class="dim-code">recovered</span>, and <span class="dim-code">heater_tripped</span>.</li>
+            </ul>
+
+            <h3>Animation &amp; Standalone Producer</h3>
+            <p class="text-white/85 leading-relaxed mb-2">
+                <strong class="text-white"><span class="dim-code">anim.py</span>:</strong> Frame-driven animation. Each maker emits a part every 22&ndash;38 frames. At QC, 5% defective parts fall off the belt while good parts roll into a bin. Checked every 12th frame, when all seven bins hold a part and none is in flight, one of each flies to assembly. Seven arrivals produce a chair (2% defective), riding through final QC, packaging, and shipped tray. Renders 260 frames at 20 fps into a GIF.
+            </p>
+            <p class="text-white/85 leading-relaxed">
+                <strong class="text-white"><span class="dim-code">producer.py</span>:</strong> Runs the same PID and oven model without an HMI. Adds random heater trips (probability 0.003 per sample, ~1 per 2.8 minutes, lasting 30&ndash;45 s) and a random machine state (<em>Productive</em>, <em>Standby</em>, or <em>Unscheduled Downtime</em>) so Grafana has live data without the HMI open.
+            </p>
+        </article>
+
+        <!-- =========================================================
+             5. HMI
+             ========================================================= -->
+        <article id="hmi" class="dim-article" aria-labelledby="heading-hmi">
+            <button class="close-btn" type="button" aria-label="Close modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+
+            <h2 id="heading-hmi">Front-End Logic (HMI)</h2>
+
+            <!-- 2 Image Placeholders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 1: Tkinter HMI Full Interface Screenshot</p>
+                    <p class="text-xs text-white/55 mt-1.5">Normal running state showing all 7 lanes, counters, rejection log, and oven panel.</p>
+                </div>
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 2: Low-Temperature Alarm &amp; Reset State</p>
+                    <p class="text-xs text-white/55 mt-1.5">Screenshot of the red alarm bar (&lt;185 &deg;C fault) and manual RESET ALARM workflow.</p>
+                </div>
+            </div>
+
+            <p class="text-white/85 leading-relaxed mb-4">
+                The HMI (<span class="dim-code">hmi.py</span>) is a dark-themed Tkinter window of at least <strong class="text-white">1360 &times; 760 pixels</strong>. The class <span class="dim-code">HMI</span> builds the screen, and a <strong class="text-white">50 ms timer</strong> (<span class="dim-code">poll</span>) drains the event queue so only the UI thread touches widgets. <span class="dim-code">InstrumentedLine</span> extends <span class="dim-code">ProductionLine</span> to emit a stage event and wait <strong class="text-white">0.4 s</strong> (<span class="dim-code">STEP_DELAY</span>) at every step. A chair without rejects needs 25 steps (&approx; 10 s).
+            </p>
+
+            <!-- TABLE 4: HMI Panels -->
+            <p class="text-xs uppercase tracking-[0.14em] text-white/60 mt-4">Table 4 &mdash; HMI Screen Panels &amp; Controls</p>
+            <div class="dim-table-wrap">
+                <table class="dim-table">
+                    <thead>
+                        <tr>
+                            <th>Panel</th>
+                            <th>Shows</th>
+                            <th>Operator Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Header</td>
+                            <td>Run status (Idle, Running, Fault, Stopped)</td>
+                            <td><span class="dim-code">START</span>, <span class="dim-code">STOP</span></td>
+                        </tr>
+                        <tr>
+                            <td>Counters</td>
+                            <td>Assembled chairs, total rejects</td>
+                            <td>None</td>
+                        </tr>
+                        <tr>
+                            <td>Production flow</td>
+                            <td>7 lanes of make, QC and bin, then assembly, final QC, pack and ship; active station lights up in the color of the component</td>
+                            <td>None</td>
+                        </tr>
+                        <tr>
+                            <td>Rejection log</td>
+                            <td>Item, station and reason of every reject</td>
+                            <td>Scroll</td>
+                        </tr>
+                        <tr>
+                            <td>Oven panel</td>
+                            <td>Temperature (target 190 &deg;C, alarm below 185 &deg;C), burner output in %, PID status</td>
+                            <td><span class="dim-code">Heater ON/OFF</span>, <span class="dim-code">RESET ALARM</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>Color Logic</h3>
+            <p class="text-white/85 leading-relaxed mb-4">
+                The temperature readout is <span class="text-emerald-400 font-semibold">green</span> within 2 &deg;C of the setpoint, <span class="text-amber-400 font-semibold">amber</span> outside that band, and <span class="text-rose-400 font-semibold">red</span> during a fault. The PID status reads <span class="dim-code">PID ACTIVE</span>, <span class="dim-code">ADJUSTING</span>, <span class="dim-code">STANDBY</span> (burner switched off), or <span class="dim-code">FAULT</span>.
+            </p>
+
+            <h3>Operating Sequence</h3>
+            <ol class="list-decimal list-inside space-y-2 text-white/85 leading-relaxed pl-2">
+                <li><strong>START</strong> resets the counters, starts the line thread and, if not already running, the oven thread.</li>
+                <li>When the oven falls below <strong>185 &deg;C</strong>, the alarm bar turns red and production stops. The oven thread keeps running so the temperature can recover.</li>
+                <li>The operator switches the heater on. Once the temperature is back above 185 &deg;C, <strong>RESET ALARM</strong> becomes available. The alarm is never cleared automatically.</li>
+                <li>After the reset, <strong>START</strong> is enabled again only if the line is idle, the alarm is cleared, and the temperature is at least 185 &deg;C.</li>
+                <li><strong>STOP</strong> ends both the line and the oven thread. The heater button doubles as a fault injector: at tick 600 the simulated trip switches it to OFF on its own.</li>
+                <li>Every oven sample is handed to the InfluxDB writer without blocking the UI.</li>
+            </ol>
+        </article>
+
+        <!-- =========================================================
+             6. TELEMETRY (INFLUXDB)
+             ========================================================= -->
+        <article id="telemetry" class="dim-article" aria-labelledby="heading-telemetry">
+            <button class="close-btn" type="button" aria-label="Close modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+
+            <h2 id="heading-telemetry">Database: InfluxDB</h2>
+
+            <!-- 2 Image Placeholders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 1: InfluxDB 2.7 Bucket &amp; Schema Explorer</p>
+                    <p class="text-xs text-white/55 mt-1.5">Data Explorer view showing measurement <span class="dim-code">machine</span>, tag <span class="dim-code">line=A</span>, and live fields.</p>
+                </div>
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 2: Docker Compose Container Status</p>
+                    <p class="text-xs text-white/55 mt-1.5">Terminal or Docker Desktop screenshot showing <span class="dim-code">influxdb</span> (8086) and <span class="dim-code">grafana</span> (3000) healthy.</p>
+                </div>
+            </div>
+
+            <p class="text-white/85 leading-relaxed mb-4">
+                InfluxDB 2.7 runs in a Docker container (<span class="dim-code">docker-compose.yml</span>) on port <strong class="text-white">8086</strong>. On first start it initializes in setup mode with organization <span class="dim-code">lecture</span>, bucket <span class="dim-code">factory</span>, an admin user, and a fixed admin token. Data persists in the Docker volume <span class="dim-code">influx-data</span>. The compose file sets no retention period. All points go into the measurement <span class="dim-code">machine</span> with tag <span class="dim-code">line = A</span> and UTC write timestamps.
+            </p>
+
+            <!-- TABLE 5: Data Model -->
+            <p class="text-xs uppercase tracking-[0.14em] text-white/60 mt-4">Table 5 &mdash; InfluxDB Data Model (<span class="dim-code">machine</span>, <span class="dim-code">line=A</span>)</p>
+            <div class="dim-table-wrap">
+                <table class="dim-table">
+                    <thead>
+                        <tr>
+                            <th>Field</th>
+                            <th>Type</th>
+                            <th>Meaning</th>
+                            <th>Written by</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><span class="dim-code">temperature</span></td><td>float</td><td>Simulated oven temperature, &deg;C</td><td>HMI, producer</td></tr>
+                        <tr><td><span class="dim-code">temp_setpoint</span></td><td>float</td><td>Oven target, 190 &deg;C</td><td>HMI, producer</td></tr>
+                        <tr><td><span class="dim-code">heater_output</span></td><td>float</td><td>PID burner command, %</td><td>HMI, producer</td></tr>
+                        <tr><td><span class="dim-code">heater_on</span></td><td>integer</td><td>Manual heater enable, 0 or 1</td><td>HMI</td></tr>
+                        <tr><td><span class="dim-code">heater_ok</span></td><td>integer</td><td>Heater trip state, 0 or 1</td><td>producer</td></tr>
+                        <tr><td><span class="dim-code">pid_state</span></td><td>string</td><td>ACTIVE, ADJUSTING or FAILED</td><td>HMI, producer</td></tr>
+                        <tr><td><span class="dim-code">fault</span></td><td>integer</td><td>Low-temperature fault, 0 or 1</td><td>HMI, producer</td></tr>
+                        <tr><td><span class="dim-code">parts_total</span></td><td>integer</td><td>Assembled chairs (HMI) or simulated part counter (producer)</td><td>HMI, producer</td></tr>
+                        <tr><td><span class="dim-code">rejects</span></td><td>integer</td><td>Rejected components and chairs</td><td>HMI</td></tr>
+                        <tr><td><span class="dim-code">state</span></td><td>string</td><td>Productive, Standby, Unscheduled Downtime or Fault</td><td>HMI, producer</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>Writers</h3>
+            <p class="text-white/85 leading-relaxed">
+                In the HMI, <span class="dim-code">InfluxDBWriter</span> is a daemon thread with a bounded queue of <strong class="text-white">120 points</strong> (~1 minute at 0.5 s per sample). The UI pushes without blocking and drops points if full. If <span class="dim-code">influxdb-client</span> is missing or the server is unreachable, the thread exits silently and the HMI keeps running. <span class="dim-code">producer.py</span> writes directly in its main loop. Both use synchronous single-point writes at <strong class="text-white">2 points/second (~7,200 points/hour)</strong> per writer.
+            </p>
+        </article>
+
+        <!-- =========================================================
+             7. GRAFANA
+             ========================================================= -->
+        <article id="grafana" class="dim-article" aria-labelledby="heading-grafana">
+            <button class="close-btn" type="button" aria-label="Close modal">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+
+            <h2 id="heading-grafana">Dashboard: Grafana</h2>
+
+            <!-- 2 Image Placeholders -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 1: Grafana Dashboard Overview Screenshot</p>
+                    <p class="text-xs text-white/55 mt-1.5">Full dashboard view with oven temperature, burner output, fault stat, state timeline, and production panels.</p>
+                </div>
+                <div class="img-placeholder">
+                    <svg class="w-8 h-8 text-white/50 mb-3" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <circle cx="8.5" cy="9.5" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 20"/>
+                    </svg>
+                    <p class="text-xs uppercase tracking-[0.16em] text-white/90 font-semibold">Image Placeholder 2: Flux Query Editor Panel Preview</p>
+                    <p class="text-xs text-white/55 mt-1.5">Grafana panel editor configured with the InfluxDB Flux query and <span class="dim-code">aggregateWindow</span>.</p>
+                </div>
+            </div>
+
+            <p class="text-white/85 leading-relaxed mb-3">
+                Grafana 11.0.0 runs as a second container on port <strong class="text-white">3000</strong> with anonymous access disabled. Under <em>Connections &rarr; Data sources</em>, add InfluxDB with <strong class="text-white">Flux</strong> as the query language, URL <span class="dim-code">http://influxdb:8086</span>, organization <span class="dim-code">lecture</span>, default bucket <span class="dim-code">factory</span>, and the token from the compose file.
+            </p>
+
+            <!-- Flux Query Block -->
+            <div class="flex items-center justify-between mt-4 mb-1.5">
+                <span class="text-xs uppercase tracking-[0.14em] text-white/90">Flux Query Pattern</span>
+                <button id="copy-flux-btn" type="button" class="text-[11px] uppercase tracking-[0.14em] px-2.5 py-1 border border-[#d97b7b]/70 rounded bg-[#d97b7b]/15 hover:bg-[#d97b7b]/35 transition text-white">
+                    Copy
+                </button>
+            </div>
+            <pre id="flux-code" class="dim-pre mb-4">from(bucket: "factory")
+  |&gt; range(start: -1h)
+  |&gt; filter(fn: (r) =&gt; r._measurement == "machine")
+  |&gt; filter(fn: (r) =&gt; r._field == "temperature")
+  |&gt; filter(fn: (r) =&gt; r.line == "A")
+  |&gt; aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)</pre>
+            <p class="text-sm text-white/75 mb-5">
+                To plot the setpoint in the same panel, use <span class="dim-code">r._field == "temperature" or r._field == "temp_setpoint"</span>. Text fields (<span class="dim-code">state</span> and <span class="dim-code">pid_state</span>) cannot be averaged, so their queries omit <span class="dim-code">aggregateWindow</span>.
+            </p>
+
+            <!-- TABLE 6: Grafana Panels -->
+            <p class="text-xs uppercase tracking-[0.14em] text-white/60 mt-4">Table 6 &mdash; Grafana Dashboard Panels</p>
+            <div class="dim-table-wrap">
+                <table class="dim-table">
+                    <thead>
+                        <tr>
+                            <th>Panel</th>
+                            <th>Visualisation</th>
+                            <th>Fields</th>
+                            <th>Shows</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Oven temperature</td>
+                            <td>Time series</td>
+                            <td><span class="dim-code">temperature</span>, <span class="dim-code">temp_setpoint</span></td>
+                            <td>Control quality and the temperature drop after the heater trip</td>
+                        </tr>
+                        <tr>
+                            <td>Burner output</td>
+                            <td>Time series</td>
+                            <td><span class="dim-code">heater_output</span></td>
+                            <td>Controller effort, saturation at 5% and 100%</td>
+                        </tr>
+                        <tr>
+                            <td>Current temperature</td>
+                            <td>Stat</td>
+                            <td><span class="dim-code">temperature</span> (last value)</td>
+                            <td>Live value at a glance</td>
+                        </tr>
+                        <tr>
+                            <td>Fault</td>
+                            <td>Stat</td>
+                            <td><span class="dim-code">fault</span></td>
+                            <td>1 during a low-temperature alarm</td>
+                        </tr>
+                        <tr>
+                            <td>Machine and PID state</td>
+                            <td>State timeline or table</td>
+                            <td><span class="dim-code">state</span>, <span class="dim-code">pid_state</span></td>
+                            <td>Productive, Standby and Fault periods</td>
+                        </tr>
+                        <tr>
+                            <td>Production</td>
+                            <td>Time series or stat</td>
+                            <td><span class="dim-code">parts_total</span>, <span class="dim-code">rejects</span></td>
+                            <td>Throughput and rejects (HMI only)</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </article>
+
+    </div>
+
+    <script>
+        /**
+         * Dimension-style Modal Navigation Logic
+         * Handles smooth opening/closing of centered translucent article panels,
+         * backdrop clicks, Escape key dismissal, URL hash sync, and Flux query copy.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            const navLinks = document.querySelectorAll('#header nav a[data-target]');
+            const backdrop = document.getElementById('modal-backdrop');
+            const articles = document.querySelectorAll('.dim-article');
+            const closeButtons = document.querySelectorAll('.close-btn');
+            const copyFluxBtn = document.getElementById('copy-flux-btn');
+            const fluxCodeEl = document.getElementById('flux-code');
+
+            function openArticle(targetId) {
+                const target = document.getElementById(targetId);
+                if (!target) return;
+
+                articles.forEach(a => a.classList.remove('active'));
+                document.body.classList.add('article-active');
+                backdrop.scrollTop = 0;
+
+                // Small tick for CSS transition
+                requestAnimationFrame(() => {
+                    target.classList.add('active');
+                });
+
+                if (history.replaceState) {
+                    history.replaceState(null, '', '#' + targetId);
+                }
+            }
+
+            function closeArticle() {
+                articles.forEach(a => a.classList.remove('active'));
+                document.body.classList.remove('article-active');
+
+                if (history.replaceState) {
+                    history.replaceState(null, '', window.location.pathname + window.location.search);
+                }
+            }
+
+            // Navigation clicks
+            navLinks.forEach(link => {
+                link.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    openArticle(link.getAttribute('data-target'));
+                });
+            });
+
+            // Close button clicks
+            closeButtons.forEach(btn => {
+                btn.addEventListener('click', closeArticle);
+            });
+
+            // Backdrop click outside article
+            backdrop.addEventListener('click', (e) => {
+                if (e.target === backdrop) {
+                    closeArticle();
+                }
+            });
+
+            // Escape key
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && document.body.classList.contains('article-active')) {
+                    closeArticle();
+                }
+            });
+
+            // Open from URL hash if present
+            const initialHash = window.location.hash.replace('#', '');
+            if (initialHash && document.getElementById(initialHash)) {
+                openArticle(initialHash);
+            }
+
+            // Copy Flux query (using execCommand fallback for iFrame compatibility)
+            if (copyFluxBtn && fluxCodeEl) {
+                copyFluxBtn.addEventListener('click', () => {
+                    const tempTextarea = document.createElement('textarea');
+                    tempTextarea.value = fluxCodeEl.textContent;
+                    document.body.appendChild(tempTextarea);
+                    tempTextarea.select();
+                    try {
+                        document.execCommand('copy');
+                        copyFluxBtn.textContent = 'Copied!';
+                        setTimeout(() => { copyFluxBtn.textContent = 'Copy'; }, 1800);
+                    } catch (err) {
+                        copyFluxBtn.textContent = 'Error';
+                    }
+                    document.body.removeChild(tempTextarea);
+                });
+            }
+        });
+    </script>
+</body>
+</html>
